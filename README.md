@@ -64,6 +64,8 @@ The rules follow the original game's own data where it exists. The real part fig
 - **Damage types:** *hull damage* hits blocks and *shield damage* hits shield bubbles. The Energy Blaster hits shields twice as hard as hull. The Phase Cannon breaks shields but barely scratches hull. Missiles only take 5 off a shield.
 - **Shields** recharge slowly on their own, and much faster with a Generator and Capacitor. A shield that is knocked down stays off until it has recharged to half.
 - **Overtime:** from 15 seconds in, and every 15 seconds after, fire rate goes up, turret arcs widen by 1° and the arena shrinks by 15. If nobody deals damage for 15 seconds, or nobody fires for 5, both cores take 15 damage.
+- **Movement:** ships drift through space with almost no drag. To change course or slow down they turn and burn against their momentum. Engines only push the way they face, so nothing slides sideways. Each fight starts with both ships facing away from each other, with a little random drift and spin. Ships weave at random, dodge incoming shots and mines when their engines are strong enough, and their turrets lead moving targets.
+- **Burst Thruster** (remake extra): a short, powerful kick every 2.5 seconds, used for dodging and quick course changes.
 - **Attack modes:** Collide, Close (~8 cells), Medium (~18) and Far (~32). **AI speed** sets the throttle.
 - **Original parts:**
   - Core, Basic Armour, Basic Engine, Thrust Engine MK1, Maneuvre Engine MK1
@@ -71,7 +73,7 @@ The rules follow the original game's own data where it exists. The real part fig
   - Energy Blaster, Mass Thrower, Phase Cannon, Money Shot, Coherent Laser, Railgun
   - Singleshot Launcher, Rapid Disabler Launcher, Basic and Magnetic Mine Layers
   - Sawblades, Flail, Magnetic Flail, Grappler, plus the unreleased Ramming Prow
-- **Remake extras:** Heavy and Reactive Armour, Gatling Gun, Flak Cannon, Laser Turret, Swarm Rack, Torpedo Tube, Drill, Repair Bay.
+- **Remake extras:** Heavy and Reactive Armour, Burst Thruster, Gatling Gun, Flak Cannon, Laser Turret, Swarm Rack, Torpedo Tube, Drill, Repair Bay.
 
 ## Credits
 

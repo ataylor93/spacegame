@@ -4,8 +4,8 @@
    health, cost, mass, engine strengths, projectile damage/fire rate/speed/life, tracking arcs, shield size,
    the 1,350 budget, overtime and stalemate rules. Everything else is our own design. */
 const TF=(()=>{
-const G=11,BUDGET=1350,DT=1/60,DRAG=.7,TLIM=180,ARENA=64;
-const THRUST=2.2,TURN=1.5,DMG=1.5; // speed tuning on top of the original engine strengths
+const G=11,BUDGET=1350,DT=1/60,DRAG=.12,TLIM=120,ARENA=64; // low drag: ships drift and coast
+const THRUST=1.4,TURN=.75,DMG=1.5; // speed tuning on top of the original engine strengths
 const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
 
 /* Pieces occupy a grid cell. k = kind. */
@@ -17,6 +17,7 @@ R:{n:'Reactive Armour',k:'armour',cat:0,cost:175,hp:250,m:1.5,red:.4,d:'Takes 40
 e:{n:'Basic Engine',k:'engine',cat:1,cost:100,hp:100,m:1,lin:3,rot:3,o:1,d:'Weak push and weak turning, as on the Basic Drone.'},
 E:{n:'Thrust Engine MK1',k:'engine',cat:1,cost:100,hp:100,m:1,lin:50,rot:0,o:1,d:'Much better than the Basic Engine. Pure straight-line thrust.'},
 m:{n:'Maneuvre Engine MK1',k:'engine',cat:1,cost:100,hp:100,m:1,lin:0,rot:10,o:1,d:'No push at all, but turns the ship quickly.'},
+U:{n:'Burst Thruster',k:'engine',cat:1,cost:125,hp:100,m:1,lin:0,rot:2,burst:{f:220,dur:.3,cd:2.5},d:'Fires short, powerful kicks (0.3 s every 2.5 s). Ships use them to dodge and to change course fast.'},
 S:{n:'Basic Shield',k:'shield',cat:3,cost:200,hp:100,m:10,sh:{max:350,r:5},o:1,d:'A bubble that stops projectiles. Recharges slowly on its own; much faster with a Generator and Capacitor.'},
 K:{n:'Basic Capacitor',k:'cap',cat:3,cost:200,hp:100,m:10,o:1,d:'Stores power for the shields. Pair with a Generator.'},
 P:{n:'Basic Generator',k:'gen',cat:3,cost:200,hp:100,m:10,o:1,d:'Makes power for the shields. Pair with a Capacitor.'},
@@ -60,12 +61,12 @@ function fromRows(name,motto,c1,c2,spd,mode,rows){const R=rows.map(r=>r.trim().s
  return{name,motto,c1,c2,spd,mode,dist:MODES[mode].r,blocks:b,preset:1}}
 const PRESETS=[
  fromRows('Basic Drone','The Nameless One','#8e99a6','#5fd6ff',100,'medium',['-- ab --','a. C. a.','e. -- e.']),
- fromRows('Interceptor','Faster than you','#e8c547','#2a2a2a',90,'close',['ab as ab','a. C. a.','E. m. E.']),
+ fromRows('Interceptor','Faster than you','#e8c547','#2a2a2a',90,'close',['ab as ab','a. C. a.','E. U. E.']),
  fromRows('Bastion','Come and get it','#7a8796','#ff7a3c',50,'medium',['ap C. ab','K. S. P.','E. -- E.']),
  fromRows('Buzzsaw','Hug the enemy','#d0d4dc','#e0312b',100,'collide',['-- X. Q. X. --','F.3 a. C. a. F.1','-- E. m. E. --']),
  fromRows('Minelayer','Watch your step','#2f6f4f','#ffd25a',80,'medium',['ab -- ab','aN C. aN','E. m. E.']),
  fromRows('Lancer','One shot at a time','#2f8f83','#b8fff2',60,'far',['-- ar --','ac C. ac','m. E. m.']),
- fromRows('Gunboat','Up close and personal','#c23b5a','#ffd0dc',85,'close',['ag af ag','a. C. a.','E. -- E.']),
+ fromRows('Gunboat','Up close and personal','#c23b5a','#ffd0dc',85,'close',['ag af ag','a. C. a.','E. U. E.']),
  fromRows('Leviathan','Slow but certain','#3a5160','#ffb347',50,'far',['-- aT --','Hw C. Hw','E. +. E.'])];
 const costOf=d=>d.blocks.reduce((a,b)=>a+(PIECES[b.t]?PIECES[b.t].cost:0)+(b.m&&WEAPONS[b.m]?WEAPONS[b.m].cost:0),0);
 function connected(blocks,core){const m=new Map(blocks.map(b=>[b.x+','+b.y,b])),seen=new Set([core.x+','+core.y]),q=[core];
@@ -82,7 +83,7 @@ function validate(d){const e=[],cores=d.blocks.filter(b=>b.t==='C'),cost=costOf(
 function stats(d){let hp=0,m=0,dps=0,shock=0,sh=0,rot=0,fwd=0;
  for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;hp+=p.hp;m+=p.m;if(p.k==='engine'){rot+=p.rot+p.lin*.15;if(!b.r)fwd+=p.lin}if(p.mel)dps+=p.mel.dps;if(p.sh)sh+=p.sh.max;
   const w=b.m&&WEAPONS[b.m];if(w){const n=w.pel||1;dps+=(w.phys!=null?w.phys:w.dmg)*n/w.cd;shock+=(w.shock!=null?w.shock:5)*n/w.cd}}
- return{hp,m,dps,shock,sh,rot,cost:costOf(d),speed:m?fwd*THRUST/m/DRAG:0}}
+ return{hp,m,dps,shock,sh,rot,cost:costOf(d),speed:m?fwd*THRUST/m:0}}
 
 function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const wrap=a=>{a=(a+Math.PI)%(2*Math.PI);if(a<0)a+=2*Math.PI;return a-Math.PI};
@@ -92,17 +93,18 @@ const toL=(s,x,y)=>{const dx=x-s.x,dy=y-s.y,c=Math.cos(s.a),n=Math.sin(s.a);retu
 const dirW=(s,r)=>{const[dx,dy]=DIRS[r],c=Math.cos(s.a),n=Math.sin(s.a);return[c*dx-n*dy,n*dx+c*dy]};
 const hpSum=s=>{let h=0;for(const b of s.blocks.values())h+=Math.max(0,b.hp);return h};
 function props(s){let m=0,I=0,rot=0,rcs=0,R=0,gens=0,caps=0;for(const b of s.blocks.values()){const p=PIECES[b.t];m+=p.m;I+=p.m*(b.x*b.x+b.y*b.y);if(p.k==='engine'){rot+=p.rot+p.lin*.15;rcs+=p.rot}if(p.k==='gen')gens++;if(p.k==='cap')caps++;R=Math.max(R,Math.hypot(b.x,b.y))}
- s.m=m||1;s.I=I+m*.3+1;s.rot=rot;s.rcs=rcs*3;s.R=R+.75;s.gens=gens;s.caps=caps}
+ s.m=m||1;s.I=I+m*.3+1;s.rot=rot;s.rcs=rcs*3;{let f=0;for(const b of s.blocks.values()){const p=PIECES[b.t];if(p.k==='engine')f+=p.lin+(p.burst?p.burst.f*.25:0)}s.agile=Math.min(1,f*THRUST/s.m/8)}s.R=R+.75;s.gens=gens;s.caps=caps}
 function mkShip(d,side){const core=d.blocks.find(b=>b.t==='C'),blocks=new Map();
- for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;const nb={x:b.x-core.x,y:b.y-core.y,t:b.t,r:b.r||0,m:b.m&&WEAPONS[b.m]?b.m:null,mr:b.mr||0,hp:p.hp,max:p.hp,cd:.6+side*.07,aim:0,stun:0,ch:p.sh?p.sh.max:0,down:0,fire:0};blocks.set(nb.x+','+nb.y,nb)}
- const mode=modeOf(d),s={d,side,blocks,x:side?32:-32,y:0,a:side?-Math.PI/2:Math.PI/2,vx:0,vy:0,w:0,alive:true,c1:d.c1,c2:d.c2,thr:.3+.7*(d.spd==null?60:d.spd)/100,
-  pref:MODES[mode].r,press:mode==='collide',strafe:side?1:-1,stT:2,aDes:0,mx:0,my:0,grab:null,wan:0,wTarget:0,wT:0,burst:0,dodge:0};
+ for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;const nb={x:b.x-core.x,y:b.y-core.y,t:b.t,r:b.r||0,m:b.m&&WEAPONS[b.m]?b.m:null,mr:b.mr||0,hp:p.hp,max:p.hp,cd:.6+side*.07,bt:0,bcd:1+side*.3,aim:0,stun:0,ch:p.sh?p.sh.max:0,down:0,fire:0};blocks.set(nb.x+','+nb.y,nb)}
+ const mode=modeOf(d),s={d,side,blocks,x:side?32:-32,y:0,a:side?Math.PI/2:-Math.PI/2,vx:0,vy:0,w:0,alive:true,c1:d.c1,c2:d.c2,thr:.3+.7*(d.spd==null?60:d.spd)/100,
+  pref:MODES[mode].r,press:mode==='collide',strafe:side?1:-1,stT:2,aDes:side?Math.PI/2:-Math.PI/2,mx:0,my:0,grab:null,wan:0,wTarget:0,wT:0,burst:0,dodge:0};
  props(s);s.hp0=hpSum(s);s.core0=PIECES.C.hp;return s}
-function mkBattle(dA,dB,seed){return{s:[mkShip(dA,0),mkShip(dB,1)],P:[],fx:[],deb:[],t:0,R:rng(seed),seed,over:false,win:-1,why:'',L:0,otStart:15,rad:ARENA,lastDmg:0,lastFire:0,fired:[0,0],hits:[0,0],fk:{},hk:{}}}
+function mkBattle(dA,dB,seed){const B={s:[mkShip(dA,0),mkShip(dB,1)],P:[],fx:[],deb:[],t:0,R:rng(seed),seed,over:false,win:-1,why:'',L:0,otStart:15,rad:ARENA,lastDmg:0,lastFire:0,fired:[0,0],hits:[0,0],fk:{},hk:{}};
+ for(const s of B.s){s.vx=(B.R()-.5)*3;s.vy=(B.R()-.5)*3;s.w=(B.R()-.5)*.5}return B} // each ship starts with a little drift and spin
 
 function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;let ax=0,ay=0,tx=0,ty=0,kw=0,arcSum=0,maxR=0;
  for(const b of s.blocks.values()){const p=PIECES[b.t],w=b.m&&WEAPONS[b.m];
-  if(p.k==='engine'&&p.lin&&b.stun<=B.t){tx+=DIRS[b.r][0]*p.lin;ty+=DIRS[b.r][1]*p.lin}
+  if(p.k==='engine'&&b.stun<=B.t){const f=p.lin+(p.burst?p.burst.f*.15:0);tx+=DIRS[b.r][0]*f;ty+=DIRS[b.r][1]*f}
   let k=0,r=0,arc=0;
   if(w&&w.arc>0){k=(w.phys!=null?w.phys:w.dmg)*(w.pel||1)/w.cd/(w.arc+10);r=b.mr;arc=w.arc;maxR=Math.max(maxR,w.rng)}else if(w){maxR=Math.max(maxR,w.rng);continue}
   else if(p.mel){k=p.mel.dps/4;r=b.r;arc=15;maxR=Math.max(maxR,3)}else if(p.grap){k=4;r=b.r;arc=8;maxR=Math.max(maxR,p.grap.range)}else continue;
@@ -113,8 +115,8 @@ function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d
  if(s.press){mx=ux+px*.15;my=uy+py*.15}
  else if(d>s.pref+3){mx=ux+px*.35;my=uy+py*.35}else if(d<s.pref-3){mx=-ux+px*.6;my=-uy+py*.6}else{mx=px+ux*(d-s.pref)*.2;my=py+uy*(d-s.pref)*.2}
  // random weaving: a drift off course that changes every second or so, plus occasional speed bursts
- s.wT-=DT;s.burst-=DT;if(s.wT<=0){s.wTarget=(B.R()-.5)*1.7;s.wT=.6+B.R()*1.4;if(B.R()<.3)s.burst=.4+B.R()*.6}
- s.wan+=(s.wTarget-s.wan)*Math.min(1,DT*2.5);{const w=s.wan*(s.press?.35:1),c=Math.cos(w),n=Math.sin(w),x=mx*c-my*n;my=mx*n+my*c;mx=x}
+ s.wT-=DT;s.burst-=DT;if(s.wT<=0){s.wTarget=(B.R()-.5)*1.2*s.agile;s.wT=1.5+B.R()*2.5;if(B.R()<.3)s.burst=.4+B.R()*.6}
+ s.wan+=(s.wTarget-s.wan)*Math.min(1,DT*1.2);{const w=s.wan*(s.press?.35:1),c=Math.cos(w),n=Math.sin(w),x=mx*c-my*n;my=mx*n+my*c;mx=x}
  // dodging: find enemy shots that will pass within our hull in the next 1.6 s and steer away from where they'd hit
  let ex=0,ey=0,urg=0;const danger=s.R+.6;
  for(const p of B.P){if(p.o===s.side)continue;const rx=p.x-s.x,ry=p.y-s.y;
@@ -124,20 +126,24 @@ function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d
   const big=p.k==='rail'||p.k==='torp'||p.k==='phase'?2.2:p.k==='missile'?1.3:1,w=(1-miss/danger*.7)*(1-tca/1.6)*big;
   let ax=-cx,ay=-cy,al=Math.hypot(ax,ay);if(al<.3){ax=-vy*s.strafe;ay=vx*s.strafe;al=Math.hypot(ax,ay)||1}
   ex+=ax/al*w;ey+=ay/al*w;urg+=w}
- s.dodge=Math.min(1,urg);if(urg>0){const k=Math.min(3,urg*1.6);mx+=ex/urg*k;my+=ey/urg*k}
+ s.dodge=Math.min(1,urg)*s.agile;if(urg>0&&s.agile>.1){const k=Math.min(3,urg*1.6)*s.agile;mx+=ex/urg*k;my+=ey/urg*k}
  const l=Math.hypot(mx,my)||1;s.mx=mx/l;s.my=my/l;
+ // in space you steer your velocity: work out the burn needed to get from the current drift to the speed we want
+ s.vmax=5+15*s.thr;s.dvx=s.mx*s.vmax-s.vx;s.dvy=s.my*s.vmax-s.vy;s.dl=Math.hypot(s.dvx,s.dvy);
  // which way to point: weapons at the enemy, engines along the way we want to go.
  // Turn towards the travel direction as far as the weapons' tracking arcs still allow them to bear.
- const aimH=bear(dx,dy)-((ax||ay)?bear(ax,ay):0),moveH=(tx||ty)?bear(s.mx,s.my)-bear(tx,ty):aimH;
+ const aimH=bear(dx,dy)-((ax||ay)?bear(ax,ay):0),moveH=(tx||ty)&&s.dl>3+s.vmax*.15?bear(s.dvx,s.dvy)-bear(tx,ty):aimH;
  const slack=d>maxR+4||!kw?Math.PI:Math.min(Math.PI,Math.max(.15,(arcSum/kw)*Math.PI/180*.6));
- const sl=Math.min(Math.PI,slack+s.dodge*.7);s.aDes=aimH+Math.max(-sl,Math.min(sl,wrap(moveH-aimH)))}
-function move(B,s){let fx=0,fy=0;for(const b of s.blocks.values()){const p=PIECES[b.t];if(p.k!=='engine')continue;b.fire=0;if(!p.lin||b.stun>B.t)continue;const[wx,wy]=dirW(s,b.r);
-  if(wx*s.mx+wy*s.my>.3){const f=p.lin*THRUST*Math.min(1,s.thr+s.dodge*.5+(s.burst>0?.35:0));fx+=wx*f;fy+=wy*f;b.fire=1}}
- // manoeuvre thrusters also nudge the ship sideways, much harder when dodging
- {const f=s.rcs*THRUST*(.35+s.dodge*1.2);fx+=s.mx*f;fy+=s.my*f}
- const rad=Math.max(0,B.rad),r=Math.hypot(s.x,s.y);if(r>rad&&r>.01){const k=(r-rad)*s.m*3;fx-=s.x/r*k;fy-=s.y/r*k}
+ const sl=Math.min(Math.PI,slack+s.dodge*.35),want=aimH+Math.max(-sl,Math.min(sl,wrap(moveH-aimH)));
+ s.aDes=wrap(s.aDes+wrap(want-s.aDes)*Math.min(1,DT*(1.6+s.dodge*2)))} // ease towards the new heading rather than snapping
+function move(B,s){let fx=0,fy=0;const ux=s.dl>.01?s.dvx/s.dl:0,uy=s.dl>.01?s.dvy/s.dl:0,need=Math.min(1,s.dl/3);
+ for(const b of s.blocks.values()){const p=PIECES[b.t];if(p.k!=='engine')continue;b.fire=0;if(p.burst)b.bcd-=DT;if(b.stun>B.t)continue;const[wx,wy]=dirW(s,b.r),al=wx*ux+wy*uy;
+  if(p.lin&&s.dl>.5&&al>.35){const f=p.lin*THRUST*Math.min(1,(.5+.5*s.thr)*need+s.dodge*.5)*al;fx+=wx*f;fy+=wy*f;b.fire=1}
+  if(p.burst){if(b.bt>0){b.bt-=DT;const f=p.burst.f*THRUST;fx+=wx*f;fy+=wy*f;b.fire=2}
+   else if(b.bcd<=0&&al>.6&&(s.dodge>.25||s.dl>s.vmax*.6)){b.bt=p.burst.dur;b.bcd=p.burst.cd*(.9+B.R()*.2)}}}
+ const rad=Math.max(0,B.rad),r=Math.hypot(s.x,s.y);if(r>rad&&r>.01){const k=(r-rad)*s.m*2;fx-=s.x/r*k;fy-=s.y/r*k}
  s.vx+=fx/s.m*DT;s.vy+=fy/s.m*DT;s.vx*=1-DRAG*DT;s.vy*=1-DRAG*DT;s.x+=s.vx*DT;s.y+=s.vy*DT;
- const err=wrap(s.aDes-s.a),al=(s.rot*6+4)*TURN/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(4,Math.sqrt(2*al*Math.abs(err)));
+ const err=wrap(s.aDes-s.a),al=(s.rot*6+4)*TURN/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(2.4,Math.sqrt(2*al*Math.abs(err)));
  s.w+=Math.max(-al*DT,Math.min(al*DT,wd-s.w));s.a=wrap(s.a+s.w*DT)}
 function collide(B){const[a,b]=B.s;if(!a.alive||!b.alive||Math.hypot(b.x-a.x,b.y-a.y)>a.R+b.R)return;
  const bw=[...b.blocks.values()].map(k=>toW(b,k.x,k.y));let px=0,py=0,n=0,deep=0;
@@ -161,7 +167,7 @@ function coreHit(B,amt){for(const s of B.s){const c=s.alive&&s.blocks.get('0,0')
 function weapons(B,s,e){if(!e.alive)return;const fs=1+B.L,bonus=B.L*Math.PI/180;
  for(const b of s.blocks.values()){if(!b.m)continue;const w=WEAPONS[b.m];b.cd-=DT*fs;if(b.stun>B.t)continue;
   const[ox,oy]=toW(s,b.x,b.y),[fx,fy]=dirW(s,b.mr);let dx=e.x-ox,dy=e.y-oy;
-  if(w.spd&&w.k!=='mine'){const rvx=e.vx-s.vx,rvy=e.vy-s.vy;let tt=Math.hypot(dx,dy)/w.spd;for(let it=0;it<2;it++){const qx=dx+rvx*tt*.6,qy=dy+rvy*tt*.6;tt=Math.hypot(qx,qy)/w.spd}dx+=rvx*tt*.6;dy+=rvy*tt*.6}
+  if(w.spd&&w.k!=='mine'){const rvx=e.vx-s.vx,rvy=e.vy-s.vy;let tt=Math.hypot(dx,dy)/w.spd;for(let it=0;it<2;it++){const qx=dx+rvx*tt*.85,qy=dy+rvy*tt*.85;tt=Math.hypot(qx,qy)/w.spd}dx+=rvx*tt*.85;dy+=rvy*tt*.85}
   const d=Math.hypot(dx,dy),base=bear(fx,fy),rel=wrap(bear(dx,dy)-base),arc=w.arc*Math.PI/180+bonus;
   if(w.arc>0){const want=Math.max(-arc,Math.min(arc,rel)),st=w.trk*Math.PI/180*DT;b.aim+=Math.max(-st,Math.min(st,want-b.aim))}
   if(b.cd>0||d>w.rng)continue;

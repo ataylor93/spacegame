@@ -193,6 +193,7 @@ function drawBlock(c,t,r,c1,c2,hf=1,fire=0){const dk=.45+.55*Math.max(0,hf),g=c.
  case'Q':c.fillStyle=metal;c.fillRect(-.12,-.4,.24,.6);c.strokeStyle='#c9ced6';c.lineWidth=.08;c.beginPath();c.moveTo(0,-.4);c.lineTo(-.25,-.7);c.lineTo(-.12,-.85);c.moveTo(0,-.4);c.lineTo(.25,-.7);c.lineTo(.12,-.85);c.stroke();c.fillStyle=a2;dot(0,.1,.14);break;
  case'B':c.fillStyle=shade('#8a929e',dk);c.beginPath();c.moveTo(0,-.95);c.lineTo(.48,-.2);c.lineTo(.48,.48);c.lineTo(-.48,.48);c.lineTo(-.48,-.2);c.fill();c.strokeStyle=a2;c.lineWidth=.06;c.beginPath();c.moveTo(-.3,-.1);c.lineTo(0,-.6);c.lineTo(.3,-.1);c.stroke();break;
  case'D':{c.fillStyle='#b9bec7';c.beginPath();c.moveTo(-.32,-.2);c.lineTo(0,-1.05);c.lineTo(.32,-.2);c.fill();c.strokeStyle='#5a606b';c.lineWidth=.05;const sh=fire?(now/60)%.25:0;c.beginPath();for(let y=-.3+sh;y>-.95;y-=.25){const w=.32*(y+1.05)/.85;c.moveTo(-w,y);c.lineTo(w,y-.12)}c.stroke();c.fillStyle=a2;c.fillRect(-.36,-.2,.72,.16);break}
+ case'U':{if(fire===2){const fg=c.createLinearGradient(0,.5,0,1.9);fg.addColorStop(0,'rgba(255,255,230,1)');fg.addColorStop(.3,'rgba(120,200,255,.9)');fg.addColorStop(1,'rgba(60,120,255,0)');c.fillStyle=fg;c.beginPath();c.moveTo(-.28,.48);c.lineTo(.28,.48);c.lineTo(0,1.9);c.fill()}c.fillStyle=metal;c.beginPath();c.moveTo(-.16,.05);c.lineTo(.16,.05);c.lineTo(.3,.5);c.lineTo(-.3,.5);c.fill();c.strokeStyle='#5fd6ff';c.lineWidth=.06;c.beginPath();c.arc(0,-.15,.18,0,7);c.stroke();c.fillStyle=a2;c.fillRect(-.3,-.42,.6,.1);break}
  case'+':c.fillStyle=fire?'#8dffb0':'#3ddc6a';c.fillRect(-.08,-.28,.16,.56);c.fillRect(-.28,-.08,.56,.16);break}
  c.restore();
  if(hf<.6){c.strokeStyle='rgba(0,0,0,.7)';c.lineWidth=.05;c.beginPath();c.moveTo(-.4,-.1);c.lineTo(-.05,.05);c.lineTo(.1,.4);if(hf<.3){c.moveTo(.4,-.4);c.lineTo(.05,-.05)}c.stroke()}}
@@ -236,7 +237,7 @@ function renderParts(){const list=Object.keys(PARTS).filter(k=>PARTS[k].cat===ca
 function renderInfo(t){const p=PARTS[t],W=TF.WEAPONS[t],rows=[];
  if(W){rows.push(['Cost',p.cost],['Hull damage',(W.phys!=null?W.phys:W.dmg)+(W.pel?' × '+W.pel:'')],['Shield damage',(W.shock!=null?W.shock:5)+(W.pel?' × '+W.pel:'')],['Fires every',W.cd+' s'],['Range',Math.round(W.rng)],['Tracking',W.arc?'±'+W.arc+'°':'drops behind it'],['Turret speed',W.trk?W.trk+'°/s':'n/a']);
   if(W.stun)rows.push(['Knocks out a part for',W.stun+' s']);if(W.splash)rows.push(['Blast radius',W.splash]);if(W.seek)rows.push(['Seeks targets within',W.seek.rng]);if(W.steer)rows.push(['Guided','yes'])}
- else{rows.push(['Health',p.hp],['Mass',p.m],['Cost',p.cost]);if(p.k==='engine')rows.push(['Linear thrust',p.lin],['Rotational',p.rot]);
+ else{rows.push(['Health',p.hp],['Mass',p.m],['Cost',p.cost]);if(p.k==='engine')rows.push(['Linear thrust',p.lin],['Rotational',p.rot]);if(p.burst)rows.push(['Burst thrust',p.burst.f],['Burst length',p.burst.dur+' s'],['Recharge',p.burst.cd+' s']);
   if(p.sh)rows.push(['Shield strength',p.sh.max],['Bubble radius',p.sh.r]);if(p.mel)rows.push(['Damage / sec',p.mel.dps],['Reach',p.mel.reach]);if(p.mel&&p.mel.pull)rows.push(['Magnet pull','yes']);
   if(p.grap)rows.push(['Hook range',p.grap.range]);if(p.rep)rows.push(['Repair / sec',p.rep.rate],['Radius',p.rep.r]);if(p.red)rows.push(['Damage reduction',p.red*100+'%'])}
  $('#pinfo').innerHTML=`<div class="pv"><canvas></canvas><div><b>${p.n}</b><br><small style="color:var(--dim)">${CATS[p.cat][0]} · ${W?'mounts on armour':TF.rotatable(t)?'rotatable':'fixed'}</small><br><small style="color:${p.o?'var(--gold)':'var(--cy)'}">${p.o?'Original part':'Remake extra'}</small></div></div><div class="kv">${rows.map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('')}</div><p class="pdesc">${p.d}</p>`;
@@ -245,7 +246,7 @@ function renderShip(){const st=TF.stats(D),v=TF.validate(D),cash=BUDGET-st.cost;
  $('#budget').textContent=BUDGET;$('#cash').textContent=cash;$('#cash').style.color=cash<0?'var(--warn)':'';
  const ok=!v.errs.length;$('#valid').textContent=ok?'Ship valid':'Ship not valid';$('#valid').className=ok?'good':'bad';
  $('#sname').value=D.name;$('#smotto').value=D.motto;
- $('#sstats').innerHTML=[['Parts',D.blocks.length],['Cost',st.cost],['Hull (total HP)',st.hp],['Hull damage / s',st.dps.toFixed(1)],['Shield damage / s',st.shock.toFixed(1)],['Shields',st.sh||'none'],['Turning',st.rot],['Attack mode',TF.MODES[TF.modeOf(D)].n],['Top speed',st.speed.toFixed(1)],['Mass',st.m.toFixed(1)]].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
+ $('#sstats').innerHTML=[['Parts',D.blocks.length],['Cost',st.cost],['Hull (total HP)',st.hp],['Hull damage / s',st.dps.toFixed(1)],['Shield damage / s',st.shock.toFixed(1)],['Shields',st.sh||'none'],['Turning',st.rot],['Attack mode',TF.MODES[TF.modeOf(D)].n],['Acceleration',st.speed.toFixed(1)],['Mass',st.m.toFixed(1)]].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
  $('#errs').innerHTML=v.errs.map(e=>`<li>${esc(e)}</li>`).join('');return v}
 function drawGrid(){const cv=$('#grid'),[c,W]=fitCanvas(cv),cs=W/G,v=TF.validate(D),loose=new Set(v.loose.map(b=>b.x+','+b.y));
  c.clearRect(0,0,W,W);c.fillStyle='rgba(12,30,55,.55)';c.fillRect(0,0,W,W);
