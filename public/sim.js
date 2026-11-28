@@ -90,14 +90,14 @@ const toW=(s,x,y)=>{const c=Math.cos(s.a),n=Math.sin(s.a);return[s.x+c*x-n*y,s.y
 const toL=(s,x,y)=>{const dx=x-s.x,dy=y-s.y,c=Math.cos(s.a),n=Math.sin(s.a);return[c*dx+n*dy,-n*dx+c*dy]};
 const dirW=(s,r)=>{const[dx,dy]=DIRS[r],c=Math.cos(s.a),n=Math.sin(s.a);return[c*dx-n*dy,n*dx+c*dy]};
 const hpSum=s=>{let h=0;for(const b of s.blocks.values())h+=Math.max(0,b.hp);return h};
-function props(s){let m=0,I=0,rot=0,R=0,gens=0,caps=0;for(const b of s.blocks.values()){const p=PIECES[b.t];m+=p.m;I+=p.m*(b.x*b.x+b.y*b.y);if(p.k==='engine')rot+=p.rot+p.lin*.15;if(p.k==='gen')gens++;if(p.k==='cap')caps++;R=Math.max(R,Math.hypot(b.x,b.y))}
- s.m=m||1;s.I=I+m*.3+1;s.rot=rot;s.R=R+.75;s.gens=gens;s.caps=caps}
+function props(s){let m=0,I=0,rot=0,rcs=0,R=0,gens=0,caps=0;for(const b of s.blocks.values()){const p=PIECES[b.t];m+=p.m;I+=p.m*(b.x*b.x+b.y*b.y);if(p.k==='engine'){rot+=p.rot+p.lin*.15;rcs+=p.rot}if(p.k==='gen')gens++;if(p.k==='cap')caps++;R=Math.max(R,Math.hypot(b.x,b.y))}
+ s.m=m||1;s.I=I+m*.3+1;s.rot=rot;s.rcs=rcs*3;s.R=R+.75;s.gens=gens;s.caps=caps}
 function mkShip(d,side){const core=d.blocks.find(b=>b.t==='C'),blocks=new Map();
  for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;const nb={x:b.x-core.x,y:b.y-core.y,t:b.t,r:b.r||0,m:b.m&&WEAPONS[b.m]?b.m:null,mr:b.mr||0,hp:p.hp,max:p.hp,cd:.6+side*.07,aim:0,stun:0,ch:p.sh?p.sh.max:0,down:0,fire:0};blocks.set(nb.x+','+nb.y,nb)}
  const mode=modeOf(d),s={d,side,blocks,x:side?32:-32,y:0,a:side?-Math.PI/2:Math.PI/2,vx:0,vy:0,w:0,alive:true,c1:d.c1,c2:d.c2,thr:.3+.7*(d.spd==null?60:d.spd)/100,
-  pref:MODES[mode].r,press:mode==='collide',strafe:side?1:-1,stT:2,aDes:0,mx:0,my:0,grab:null};
+  pref:MODES[mode].r,press:mode==='collide',strafe:side?1:-1,stT:2,aDes:0,mx:0,my:0,grab:null,wan:0,wTarget:0,wT:0,burst:0,dodge:0};
  props(s);s.hp0=hpSum(s);s.core0=PIECES.C.hp;return s}
-function mkBattle(dA,dB,seed){return{s:[mkShip(dA,0),mkShip(dB,1)],P:[],fx:[],deb:[],t:0,R:rng(seed),seed,over:false,win:-1,why:'',L:0,otStart:15,rad:ARENA,lastDmg:0,lastFire:0}}
+function mkBattle(dA,dB,seed){return{s:[mkShip(dA,0),mkShip(dB,1)],P:[],fx:[],deb:[],t:0,R:rng(seed),seed,over:false,win:-1,why:'',L:0,otStart:15,rad:ARENA,lastDmg:0,lastFire:0,fired:[0,0],hits:[0,0],fk:{},hk:{}}}
 
 function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;let ax=0,ay=0,tx=0,ty=0,kw=0,arcSum=0,maxR=0;
  for(const b of s.blocks.values()){const p=PIECES[b.t],w=b.m&&WEAPONS[b.m];
@@ -111,14 +111,29 @@ function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d
  const px=-uy*s.strafe,py=ux*s.strafe;let mx,my;
  if(s.press){mx=ux+px*.15;my=uy+py*.15}
  else if(d>s.pref+3){mx=ux+px*.35;my=uy+py*.35}else if(d<s.pref-3){mx=-ux+px*.6;my=-uy+py*.6}else{mx=px+ux*(d-s.pref)*.2;my=py+uy*(d-s.pref)*.2}
+ // random weaving: a drift off course that changes every second or so, plus occasional speed bursts
+ s.wT-=DT;s.burst-=DT;if(s.wT<=0){s.wTarget=(B.R()-.5)*1.7;s.wT=.6+B.R()*1.4;if(B.R()<.3)s.burst=.4+B.R()*.6}
+ s.wan+=(s.wTarget-s.wan)*Math.min(1,DT*2.5);{const w=s.wan*(s.press?.35:1),c=Math.cos(w),n=Math.sin(w),x=mx*c-my*n;my=mx*n+my*c;mx=x}
+ // dodging: find enemy shots that will pass within our hull in the next 1.6 s and steer away from where they'd hit
+ let ex=0,ey=0,urg=0;const danger=s.R+.6;
+ for(const p of B.P){if(p.o===s.side)continue;const rx=p.x-s.x,ry=p.y-s.y;
+  if(p.k==='mine'){if(p.arm&&p.age<p.arm)continue;const dd=Math.hypot(rx,ry);if(dd<danger+3&&dd>.01){const w=(1-dd/(danger+3))*1.5;ex-=rx/dd*w;ey-=ry/dd*w;urg+=w}continue}
+  const vx=p.vx-s.vx,vy=p.vy-s.vy,v2=vx*vx+vy*vy;if(v2<.01)continue;const tca=-(rx*vx+ry*vy)/v2;if(tca<0||tca>1.6)continue;
+  const cx=rx+vx*tca,cy=ry+vy*tca,miss=Math.hypot(cx,cy);if(miss>danger)continue;
+  const big=p.k==='rail'||p.k==='torp'||p.k==='phase'?2.2:p.k==='missile'?1.3:1,w=(1-miss/danger*.7)*(1-tca/1.6)*big;
+  let ax=-cx,ay=-cy,al=Math.hypot(ax,ay);if(al<.3){ax=-vy*s.strafe;ay=vx*s.strafe;al=Math.hypot(ax,ay)||1}
+  ex+=ax/al*w;ey+=ay/al*w;urg+=w}
+ s.dodge=Math.min(1,urg);if(urg>0){const k=Math.min(3,urg*1.6);mx+=ex/urg*k;my+=ey/urg*k}
  const l=Math.hypot(mx,my)||1;s.mx=mx/l;s.my=my/l;
  // which way to point: weapons at the enemy, engines along the way we want to go.
  // Turn towards the travel direction as far as the weapons' tracking arcs still allow them to bear.
  const aimH=bear(dx,dy)-((ax||ay)?bear(ax,ay):0),moveH=(tx||ty)?bear(s.mx,s.my)-bear(tx,ty):aimH;
  const slack=d>maxR+4||!kw?Math.PI:Math.min(Math.PI,Math.max(.15,(arcSum/kw)*Math.PI/180*.6));
- s.aDes=aimH+Math.max(-slack,Math.min(slack,wrap(moveH-aimH)))}
+ const sl=Math.min(Math.PI,slack+s.dodge*.7);s.aDes=aimH+Math.max(-sl,Math.min(sl,wrap(moveH-aimH)))}
 function move(B,s){let fx=0,fy=0;for(const b of s.blocks.values()){const p=PIECES[b.t];if(p.k!=='engine')continue;b.fire=0;if(!p.lin||b.stun>B.t)continue;const[wx,wy]=dirW(s,b.r);
-  if(wx*s.mx+wy*s.my>.3){const f=p.lin*s.thr;fx+=wx*f;fy+=wy*f;b.fire=1}}
+  if(wx*s.mx+wy*s.my>.3){const f=p.lin*Math.min(1,s.thr+s.dodge*.5+(s.burst>0?.35:0));fx+=wx*f;fy+=wy*f;b.fire=1}}
+ // manoeuvre thrusters also nudge the ship sideways, much harder when dodging
+ {const f=s.rcs*(.35+s.dodge*1.2);fx+=s.mx*f;fy+=s.my*f}
  const rad=Math.max(0,B.rad),r=Math.hypot(s.x,s.y);if(r>rad&&r>.01){const k=(r-rad)*s.m*3;fx-=s.x/r*k;fy-=s.y/r*k}
  s.vx+=fx/s.m*DT;s.vy+=fy/s.m*DT;s.vx*=1-DRAG*DT;s.vy*=1-DRAG*DT;s.x+=s.vx*DT;s.y+=s.vy*DT;
  const err=wrap(s.aDes-s.a),al=(s.rot*6+4)/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(3,Math.sqrt(2*al*Math.abs(err)));
@@ -158,7 +173,7 @@ function weapons(B,s,e){if(!e.alive)return;const fs=1+B.L,bonus=B.L*Math.PI/180;
    if(w.k==='missile'||w.k==='disabler'){p.vx=ux*4+s.vx;p.vy=uy*4+s.vy;p.thr=w.thr;p.drag=w.drag;p.steer=w.steer;p.stun=w.stun;p.shock=5}
    else if(w.k==='mine'){p.vx=ux*w.spd+s.vx*.3;p.vy=uy*w.spd+s.vy*.3;p.drag=w.drag;p.arm=w.arm;p.seek=w.seek}
    else{p.vx=ux*w.spd+s.vx;p.vy=uy*w.spd+s.vy;p.splash=w.splash}
-   B.P.push(p)}
+   B.P.push(p);B.fired[s.side]++;B.fk[p.k]=(B.fk[p.k]||0)+1}
   if(w.k!=='beam')B.fx.push({k:'flash',x:ox,y:oy,t:.08})}}
 function beam(B,s,e,ox,oy,ux,uy,w){let hx=ox+ux*w.rng,hy=oy+uy*w.rng;
  for(let t=.5;t<w.rng;t+=.25){const x=ox+ux*t,y=oy+uy*t,g=shieldAt(B,e,x,y);if(g){absorb(B,e,g,w.shock);hx=x;hy=y;break}const b=blockAt(e,x,y);if(b){damage(B,e,b,w.phys,x,y);hx=x;hy=y;break}}
@@ -170,8 +185,8 @@ function projectiles(B){for(const p of B.P){const e=B.s[1-p.o];p.age+=DT;
   if(p.seek&&e.alive){const dx=e.x-p.x,dy=e.y-p.y,d=Math.hypot(dx,dy);if(d<p.seek.rng&&d>.01){p.vx+=dx/d*p.seek.acc*DT;p.vy+=dy/d*p.seek.acc*DT;const sp=Math.hypot(p.vx,p.vy);if(sp>p.seek.max){p.vx*=p.seek.max/sp;p.vy*=p.seek.max/sp}}}}
  const armed=!p.arm||p.age>=p.arm,n=Math.ceil(Math.hypot(p.vx,p.vy)*DT/.4)||1;
  for(let i=0;i<n&&!p.dead;i++){p.x+=p.vx*DT/n;p.y+=p.vy*DT/n;if(!armed)continue;
-  const g=shieldAt(B,e,p.x,p.y);if(g){absorb(B,e,g,p.shock);p.dead=1;break}
-  const b=blockAt(e,p.x,p.y);if(b){p.dead=1;
+  const g=shieldAt(B,e,p.x,p.y);if(g){absorb(B,e,g,p.shock);p.dead=1;B.hits[p.o]++;B.hk[p.k]=(B.hk[p.k]||0)+1;break}
+  const b=blockAt(e,p.x,p.y);if(b){p.dead=1;B.hits[p.o]++;B.hk[p.k]=(B.hk[p.k]||0)+1;
    if(p.k==='missile'||p.k==='disabler'){damage(B,e,b,p.dmg,p.x,p.y);if(p.stun)b.stun=B.t+p.stun}else damage(B,e,b,p.phys,p.x,p.y);
    if(p.splash)splash(B,e,p.x,p.y,p.phys*.5,p.splash);if(p.k==='mine')B.fx.push({k:'boom',x:p.x,y:p.y,t:.5,big:0,r:1.2})}}
  p.life-=DT;if(p.life<=0)p.dead=1}B.P=B.P.filter(p=>!p.dead)}
