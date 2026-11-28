@@ -19,12 +19,12 @@ m:{n:'Maneuvre Engine MK1',k:'engine',cat:1,cost:100,hp:100,m:1,lin:0,rot:10,o:1
 S:{n:'Basic Shield',k:'shield',cat:3,cost:200,hp:100,m:10,sh:{max:350,r:5},o:1,d:'A bubble that stops projectiles. Recharges slowly on its own; much faster with a Generator and Capacitor.'},
 K:{n:'Basic Capacitor',k:'cap',cat:3,cost:200,hp:100,m:10,o:1,d:'Stores power for the shields. Pair with a Generator.'},
 P:{n:'Basic Generator',k:'gen',cat:3,cost:200,hp:100,m:10,o:1,d:'Makes power for the shields. Pair with a Capacitor.'},
-X:{n:'Sawblades',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:32,reach:1.4},o:1,d:'Spinning blades that tear into whatever they touch. Melee ignores shields.'},
-F:{n:'Flail',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:32,reach:1.9,swing:1},o:1,d:'A spiked ball on a chain with extra reach.'},
-M:{n:'Magnetic Flail',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:22,reach:1.9,swing:1,pull:8},o:1,d:'Flail with a magnet that drags nearby enemies in.'},
+X:{n:'Sawblades',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:15,reach:1.4},o:1,d:'Spinning blades that tear into whatever they touch. Melee ignores shields.'},
+F:{n:'Flail',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:16,reach:1.9,swing:1},o:1,d:'A spiked ball on a chain with extra reach.'},
+M:{n:'Magnetic Flail',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:11,reach:1.9,swing:1,pull:8},o:1,d:'Flail with a magnet that drags nearby enemies in.'},
 Q:{n:'Grappler',k:'melee',cat:6,cost:100,hp:200,m:5,grap:{range:16,spring:10},o:1,d:'Fires a hook when pointed straight at the enemy core (within 16) and reels it in.'},
-B:{n:'Ramming Prow',k:'melee',cat:6,cost:100,hp:300,m:2,red:.3,mel:{dps:16,reach:1.3},o:1,d:'An unreleased part found in the original files. Armoured wedge for ramming.'},
-D:{n:'Drill',k:'melee',cat:6,cost:125,hp:150,m:1.4,mel:{dps:28,reach:1.5,pierce:1},d:'Bores through anything, ignoring armour damage reduction.'},
+B:{n:'Ramming Prow',k:'melee',cat:6,cost:100,hp:300,m:2,red:.3,mel:{dps:10,reach:1.3},o:1,d:'An unreleased part found in the original files. Armoured wedge for ramming.'},
+D:{n:'Drill',k:'melee',cat:6,cost:125,hp:150,m:1.4,mel:{dps:18,reach:1.5,pierce:1},d:'Bores through anything, ignoring armour damage reduction.'},
 '+':{n:'Repair Bay',k:'util',cat:8,cost:150,hp:100,m:1.2,rep:{r:3,rate:6},d:'Slowly repairs the most damaged block within 3 cells.'}};
 
 /* Weapons are mounted on armour. phys = damage to blocks, shock = damage to shields, cd = seconds between shots,
@@ -79,7 +79,7 @@ function validate(d){const e=[],cores=d.blocks.filter(b=>b.t==='C'),cost=costOf(
  let loose=[];if(cores.length===1){const c=connected(d.blocks,cores[0]);loose=d.blocks.filter(b=>!c.has(b.x+','+b.y));if(loose.length)e.push(loose.length+' part(s) not connected to the core')}
  return{errs:e,loose}}
 function stats(d){let hp=0,m=0,dps=0,shock=0,sh=0,rot=0,fwd=0;
- for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;hp+=p.hp;m+=p.m;if(p.k==='engine'){rot+=p.rot;if(!b.r)fwd+=p.lin}if(p.mel)dps+=p.mel.dps;if(p.sh)sh+=p.sh.max;
+ for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;hp+=p.hp;m+=p.m;if(p.k==='engine'){rot+=p.rot+p.lin*.15;if(!b.r)fwd+=p.lin}if(p.mel)dps+=p.mel.dps;if(p.sh)sh+=p.sh.max;
   const w=b.m&&WEAPONS[b.m];if(w){const n=w.pel||1;dps+=(w.phys!=null?w.phys:w.dmg)*n/w.cd;shock+=(w.shock!=null?w.shock:5)*n/w.cd}}
  return{hp,m,dps,shock,sh,rot,cost:costOf(d),speed:m?fwd/m/DRAG:0}}
 
@@ -90,7 +90,7 @@ const toW=(s,x,y)=>{const c=Math.cos(s.a),n=Math.sin(s.a);return[s.x+c*x-n*y,s.y
 const toL=(s,x,y)=>{const dx=x-s.x,dy=y-s.y,c=Math.cos(s.a),n=Math.sin(s.a);return[c*dx+n*dy,-n*dx+c*dy]};
 const dirW=(s,r)=>{const[dx,dy]=DIRS[r],c=Math.cos(s.a),n=Math.sin(s.a);return[c*dx-n*dy,n*dx+c*dy]};
 const hpSum=s=>{let h=0;for(const b of s.blocks.values())h+=Math.max(0,b.hp);return h};
-function props(s){let m=0,I=0,rot=0,R=0,gens=0,caps=0;for(const b of s.blocks.values()){const p=PIECES[b.t];m+=p.m;I+=p.m*(b.x*b.x+b.y*b.y);if(p.k==='engine')rot+=p.rot;if(p.k==='gen')gens++;if(p.k==='cap')caps++;R=Math.max(R,Math.hypot(b.x,b.y))}
+function props(s){let m=0,I=0,rot=0,R=0,gens=0,caps=0;for(const b of s.blocks.values()){const p=PIECES[b.t];m+=p.m;I+=p.m*(b.x*b.x+b.y*b.y);if(p.k==='engine')rot+=p.rot+p.lin*.15;if(p.k==='gen')gens++;if(p.k==='cap')caps++;R=Math.max(R,Math.hypot(b.x,b.y))}
  s.m=m||1;s.I=I+m*.3+1;s.rot=rot;s.R=R+.75;s.gens=gens;s.caps=caps}
 function mkShip(d,side){const core=d.blocks.find(b=>b.t==='C'),blocks=new Map();
  for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;const nb={x:b.x-core.x,y:b.y-core.y,t:b.t,r:b.r||0,m:b.m&&WEAPONS[b.m]?b.m:null,mr:b.mr||0,hp:p.hp,max:p.hp,cd:.6+side*.07,aim:0,stun:0,ch:p.sh?p.sh.max:0,down:0,fire:0};blocks.set(nb.x+','+nb.y,nb)}
@@ -99,21 +99,29 @@ function mkShip(d,side){const core=d.blocks.find(b=>b.t==='C'),blocks=new Map();
  props(s);s.hp0=hpSum(s);s.core0=PIECES.C.hp;return s}
 function mkBattle(dA,dB,seed){return{s:[mkShip(dA,0),mkShip(dB,1)],P:[],fx:[],deb:[],t:0,R:rng(seed),seed,over:false,win:-1,why:'',L:0,otStart:15,rad:ARENA,lastDmg:0,lastFire:0}}
 
-function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;let ax=0,ay=0;
- for(const b of s.blocks.values()){const p=PIECES[b.t],w=b.m&&WEAPONS[b.m];let k=0,r=0;
-  if(w&&w.arc>0){k=(w.phys!=null?w.phys:w.dmg)*(w.pel||1)/w.cd/(w.arc+10);r=b.mr}else if(p.mel){k=p.mel.dps/4;r=b.r}else if(p.grap){k=4;r=b.r}else continue;
-  ax+=DIRS[r][0]*k;ay+=DIRS[r][1]*k}
- s.aDes=bear(dx,dy)-((ax||ay)?bear(ax,ay):0);
+function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;let ax=0,ay=0,tx=0,ty=0,kw=0,arcSum=0,maxR=0;
+ for(const b of s.blocks.values()){const p=PIECES[b.t],w=b.m&&WEAPONS[b.m];
+  if(p.k==='engine'&&p.lin&&b.stun<=B.t){tx+=DIRS[b.r][0]*p.lin;ty+=DIRS[b.r][1]*p.lin}
+  let k=0,r=0,arc=0;
+  if(w&&w.arc>0){k=(w.phys!=null?w.phys:w.dmg)*(w.pel||1)/w.cd/(w.arc+10);r=b.mr;arc=w.arc;maxR=Math.max(maxR,w.rng)}else if(w){maxR=Math.max(maxR,w.rng);continue}
+  else if(p.mel){k=p.mel.dps/4;r=b.r;arc=15;maxR=Math.max(maxR,3)}else if(p.grap){k=4;r=b.r;arc=8;maxR=Math.max(maxR,p.grap.range)}else continue;
+  ax+=DIRS[r][0]*k;ay+=DIRS[r][1]*k;kw+=k;arcSum+=arc*k}
+ // where do we want to go?
  s.stT-=DT;if(s.stT<=0){s.strafe=B.R()<.5?-1:1;s.stT=3+B.R()*4}
  const px=-uy*s.strafe,py=ux*s.strafe;let mx,my;
  if(s.press){mx=ux+px*.15;my=uy+py*.15}
- else if(d>s.pref+3){mx=ux+px*.3;my=uy+py*.3}else if(d<s.pref-3){mx=-ux+px*.5;my=-uy+py*.5}else{mx=px+ux*(d-s.pref)*.2;my=py+uy*(d-s.pref)*.2}
- const l=Math.hypot(mx,my)||1;s.mx=mx/l;s.my=my/l}
+ else if(d>s.pref+3){mx=ux+px*.35;my=uy+py*.35}else if(d<s.pref-3){mx=-ux+px*.6;my=-uy+py*.6}else{mx=px+ux*(d-s.pref)*.2;my=py+uy*(d-s.pref)*.2}
+ const l=Math.hypot(mx,my)||1;s.mx=mx/l;s.my=my/l;
+ // which way to point: weapons at the enemy, engines along the way we want to go.
+ // Turn towards the travel direction as far as the weapons' tracking arcs still allow them to bear.
+ const aimH=bear(dx,dy)-((ax||ay)?bear(ax,ay):0),moveH=(tx||ty)?bear(s.mx,s.my)-bear(tx,ty):aimH;
+ const slack=d>maxR+4||!kw?Math.PI:Math.min(Math.PI,Math.max(.15,(arcSum/kw)*Math.PI/180*.6));
+ s.aDes=aimH+Math.max(-slack,Math.min(slack,wrap(moveH-aimH)))}
 function move(B,s){let fx=0,fy=0;for(const b of s.blocks.values()){const p=PIECES[b.t];if(p.k!=='engine')continue;b.fire=0;if(!p.lin||b.stun>B.t)continue;const[wx,wy]=dirW(s,b.r);
   if(wx*s.mx+wy*s.my>.3){const f=p.lin*s.thr;fx+=wx*f;fy+=wy*f;b.fire=1}}
  const rad=Math.max(0,B.rad),r=Math.hypot(s.x,s.y);if(r>rad&&r>.01){const k=(r-rad)*s.m*3;fx-=s.x/r*k;fy-=s.y/r*k}
  s.vx+=fx/s.m*DT;s.vy+=fy/s.m*DT;s.vx*=1-DRAG*DT;s.vy*=1-DRAG*DT;s.x+=s.vx*DT;s.y+=s.vy*DT;
- const err=wrap(s.aDes-s.a),al=(s.rot*6+1)/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(3,Math.sqrt(2*al*Math.abs(err)));
+ const err=wrap(s.aDes-s.a),al=(s.rot*6+4)/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(3,Math.sqrt(2*al*Math.abs(err)));
  s.w+=Math.max(-al*DT,Math.min(al*DT,wd-s.w));s.a=wrap(s.a+s.w*DT)}
 function collide(B){const[a,b]=B.s;if(!a.alive||!b.alive||Math.hypot(b.x-a.x,b.y-a.y)>a.R+b.R)return;
  const bw=[...b.blocks.values()].map(k=>toW(b,k.x,k.y));let px=0,py=0,n=0,deep=0;
@@ -174,7 +182,7 @@ function melee(B,s,e){for(const b of s.blocks.values()){const p=PIECES[b.t],ml=p
  if(ml.pull){const ex=e.x-tx,ey=e.y-ty,d=Math.hypot(ex,ey);if(d<7&&d>.5){const f=ml.pull*DT;e.vx-=ex/d*f*s.m/(s.m+e.m);e.vy-=ey/d*f*s.m/(s.m+e.m);s.vx+=ex/d*f*e.m/(s.m+e.m);s.vy+=ey/d*f*e.m/(s.m+e.m)}}
  const[bx,by]=toW(s,b.x,b.y),[fx,fy]=dirW(s,b.r);let t=null,best=ml.reach+.5;
  if(Math.hypot(e.x-bx,e.y-by)<e.R+best)for(const o of e.blocks.values()){const[ox,oy]=toW(e,o.x,o.y),qx=ox-bx,qy=oy-by,d=Math.hypot(qx,qy);if(d<best&&(qx*fx+qy*fy)>=d*.35){best=d;t=o}}
- if(t){b.fire=1;const[ox,oy]=toW(e,t.x,t.y);damage(B,e,t,ml.dps*(1+B.L*.3)*DT,(ox+bx)/2,(oy+by)/2,ml.pierce,(Math.round(B.t*60)%5)!==0)}}}
+ if(t){b.fire=1;const[ox,oy]=toW(e,t.x,t.y);damage(B,e,t,ml.dps*(1+B.L*.2)*DT,(ox+bx)/2,(oy+by)/2,ml.pierce,(Math.round(B.t*60)%5)!==0)}}}
 function grapple(B,s,e){if(!e.alive){s.grab=null;return}
  if(s.grab){const b=s.grab.b,[gx,gy]=toW(s,b.x,b.y),dx=e.x-gx,dy=e.y-gy,d=Math.hypot(dx,dy);if(d>.5){const f=PIECES.Q.grap.spring*Math.min(d,20)*DT/2;e.vx-=dx/d*f/e.m*4;e.vy-=dy/d*f/e.m*4;s.vx+=dx/d*f/s.m*4;s.vy+=dy/d*f/s.m*4}return}
  for(const b of s.blocks.values()){if(b.t!=='Q'||b.stun>B.t)continue;const[gx,gy]=toW(s,b.x,b.y),[fx,fy]=dirW(s,b.r),dx=e.x-gx,dy=e.y-gy,d=Math.hypot(dx,dy);
