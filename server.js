@@ -17,6 +17,7 @@ const MAX_QUEUE = +process.env.MAX_QUEUE || 100;
 const PUBLIC_URL = process.env.PUBLIC_URL || '';          // shown on the projector, e.g. http://192.168.1.10:8080
 const PUB = path.join(__dirname, 'public');
 const FILE = path.join(DATA, 'state.json');
+const RULES = 2; // bump when part data or the grid changes
 fs.mkdirSync(DATA, { recursive: true });
 
 // ---------- ship sanitising ----------
@@ -27,10 +28,12 @@ function clean(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.blocks)) throw new Error('No ship in the request');
   const seen = new Set(), blocks = [];
   for (const b of d.blocks.slice(0, TF.G * TF.G)) {
-    if (!b || !TF.PARTS[b.t]) continue;
+    if (!b || !TF.PIECES[b.t]) continue;
     const x = num(b.x, 0, TF.G - 1), y = num(b.y, 0, TF.G - 1), k = x + ',' + y;
     if (seen.has(k)) continue; seen.add(k);
-    blocks.push({ x, y, t: b.t, r: num(b.r, 0, 3) });
+    const c = { x, y, t: b.t, r: num(b.r, 0, 3) };
+    if (b.m && TF.WEAPONS[b.m] && TF.isArmour(b.t)) { c.m = b.m; c.mr = num(b.mr, 0, 3); }
+    blocks.push(c);
   }
   return {
     id: crypto.randomUUID(),
@@ -43,10 +46,12 @@ function clean(d) {
 // ---------- state ----------
 function fresh() {
   const q = SEED_PRESETS ? TF.PRESETS.map(p => ({ ...clean(p), by: 'House' })) : [];
-  return { champ: q.shift() || null, streak: 0, queue: q, log: [], st: {}, n: 0, pending: null };
+  return { v: RULES, champ: q.shift() || null, streak: 0, queue: q, log: [], st: {}, n: 0, pending: null };
 }
 let S;
-try { S = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) { S = fresh(); }
+try { S = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) { S = null; }
+// a saved ladder from older rules (different parts and grid) can't be replayed, so start fresh
+if (!S || S.v !== RULES) { if (S) console.log('Saved ladder uses older rules; starting a fresh one'); S = fresh(); }
 let saveTimer;
 function save() {
   clearTimeout(saveTimer);

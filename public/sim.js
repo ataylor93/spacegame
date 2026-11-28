@@ -1,84 +1,119 @@
 /* Tactics Forever remake: shared battle simulation.
-   Runs in the browser (window.TF) and in Node (require). Deterministic for a given seed. */
+   Runs in the browser (window.TF) and in Node (require). Deterministic for a given seed.
+   Part figures marked o:1 follow the original game's data (Steam app 413120, Unity scene TacticsForeverServer):
+   health, cost, mass, engine strengths, projectile damage/fire rate/speed/life, tracking arcs, shield size,
+   the 1,350 budget, overtime and stalemate rules. Everything else is our own design. */
 const TF=(()=>{
-const G=15,BUDGET=1500,DT=1/60,DRAG=.8,TLIM=150,ARENA=60;
+const G=11,BUDGET=1350,DT=1/60,DRAG=.95,TLIM=180,ARENA=64;
 const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
-const PARTS={
-C:{n:'Command Core',cat:0,cost:0,hp:220,m:2,d:'The heart of the ship. One per ship: if it is destroyed, you lose.'},
-h:{n:'Light Plating',cat:0,cost:20,hp:60,m:1,d:'Cheap filler armour for bulking out a hull.'},
-H:{n:'Heavy Armour',cat:0,cost:50,hp:170,m:2.6,d:'Soaks a lot of punishment but weighs the ship down.'},
-R:{n:'Reactive Armour',cat:0,cost:90,hp:110,m:1.4,red:.45,d:'Takes 45% less damage from every hit.'},
-e:{n:'Basic Engine',cat:1,cost:40,hp:50,m:1,lin:30,rot:12,d:'Provides modest thrust and a little turning.'},
-E:{n:'Thrust Engine MK1',cat:1,cost:100,hp:100,m:1.4,lin:60,rot:0,d:'Much better than the Basic Engine, but no help turning.'},
-m:{n:'Manoeuvre Thruster',cat:1,cost:70,hp:60,m:.8,lin:12,rot:40,d:'Weak push, strong turning. Rotate it sideways to strafe.'},
-p:{n:'Pulse Cannon',cat:2,cost:60,hp:50,m:1,wp:{k:'bolt',dmg:12,cd:.55,spd:26,rng:20,arc:30},d:'Rapid-fire bolts in a 30° arc either side of where it points.'},
-l:{n:'Laser Turret',cat:2,cost:120,hp:40,m:1,wp:{k:'beam',dmg:22,cd:1.3,rng:16,arc:180},d:'Instant-hit beam that can fire in any direction.'},
-r:{n:'Railgun',cat:2,cost:200,hp:60,m:1.8,wp:{k:'rail',dmg:65,cd:3.2,spd:60,rng:32,arc:8},d:'Huge slugs at long range. Must be pointed almost straight at the enemy.'},
-g:{n:'Gatling Gun',cat:2,cost:110,hp:50,m:1.1,wp:{k:'bolt',dmg:4,cd:.12,spd:30,rng:15,arc:25},d:'A hail of small rounds at short range.'},
-f:{n:'Flak Cannon',cat:2,cost:90,hp:60,m:1.2,wp:{k:'flak',dmg:7,cd:1.3,spd:22,rng:11,arc:45,n:5,spread:.6},d:'Shotgun blast of five pellets. Brutal up close, useless far away.'},
-i:{n:'Ion Cannon',cat:2,cost:140,hp:50,m:1.1,wp:{k:'ion',dmg:20,cd:1.6,spd:20,rng:20,arc:30,ion:1},d:'Triple damage to shields, half damage to hull. Pair it with something else.'},
-L:{n:'Heavy Laser',cat:2,cost:260,hp:70,m:2,wp:{k:'beam',dmg:75,cd:4,rng:22,arc:20,big:1},d:'The Super Mega Ultra laser: a huge instant beam that needs aiming.'},
-S:{n:'Shield Generator',cat:3,cost:150,hp:60,m:1.2,sh:{r:3.2,max:160,regen:14},d:'Projects a bubble that absorbs hits on blocks within 3 cells.'},
-s:{n:'Missile Pod',cat:7,cost:110,hp:50,m:1,wp:{k:'missile',dmg:34,cd:2.6,spd:13,rng:30,arc:90},d:'Slow homing missile with a big warhead.'},
-w:{n:'Swarm Rack',cat:7,cost:180,hp:60,m:1.2,wp:{k:'missile',dmg:12,cd:3,spd:15,rng:26,arc:120,n:3},d:'Fires three small homing missiles at once.'},
-t:{n:'Torpedo Tube',cat:7,cost:220,hp:60,m:1.6,wp:{k:'torp',dmg:110,cd:6,spd:9,rng:30,arc:15,splash:1.7},d:'Slow unguided torpedo. Explodes and damages every block around where it hits.'},
-B:{n:'Ram Prow',cat:6,cost:80,hp:200,m:2.2,red:.3,mel:{dps:22,reach:.8},d:'Armoured wedge that grinds whatever it touches. Takes 30% less damage.'},
-X:{n:'Saw Blade',cat:6,cost:150,hp:60,m:1.2,mel:{dps:75,reach:.95},d:'Spinning blade that tears through blocks it touches. Melee ignores shields.'},
-D:{n:'Drill',cat:6,cost:130,hp:80,m:1.4,mel:{dps:45,reach:1.05,pierce:1},d:'Bores through anything: ignores shields and armour damage reduction.'},
-'+':{n:'Repair Bay',cat:8,cost:140,hp:60,m:1.2,rep:{r:3,rate:7},d:'Slowly repairs the most damaged block within 3 cells.'}};
-for(const p of Object.values(PARTS)){p.hp*=3;if(p.sh){p.sh.max*=3;p.sh.regen*=1.2}if(p.rep)p.rep.rate*=3}
+
+/* Pieces occupy a grid cell. k = kind. */
+const PIECES={
+C:{n:'Core',k:'core',cat:0,cost:100,hp:250,m:10,o:1,d:'The heart of the ship. One per ship: lose it and you lose the fight.'},
+a:{n:'Basic Armour',k:'armour',cat:0,cost:100,hp:150,m:1,o:1,d:'The original plate. Weapons are mounted on top of armour.'},
+H:{n:'Heavy Armour',k:'armour',cat:0,cost:150,hp:400,m:3,d:'Thick plate. Soaks punishment but weighs the ship down.'},
+R:{n:'Reactive Armour',k:'armour',cat:0,cost:175,hp:250,m:1.5,red:.4,d:'Takes 40% less damage from every hit.'},
+e:{n:'Basic Engine',k:'engine',cat:1,cost:100,hp:100,m:1,lin:3,rot:3,o:1,d:'Weak push and weak turning, as on the Basic Drone.'},
+E:{n:'Thrust Engine MK1',k:'engine',cat:1,cost:100,hp:100,m:1,lin:50,rot:0,o:1,d:'Much better than the Basic Engine. Pure straight-line thrust.'},
+m:{n:'Maneuvre Engine MK1',k:'engine',cat:1,cost:100,hp:100,m:1,lin:0,rot:10,o:1,d:'No push at all, but turns the ship quickly.'},
+S:{n:'Basic Shield',k:'shield',cat:3,cost:200,hp:100,m:10,sh:{max:350,r:5},o:1,d:'A bubble that stops projectiles. Recharges slowly on its own; much faster with a Generator and Capacitor.'},
+K:{n:'Basic Capacitor',k:'cap',cat:3,cost:200,hp:100,m:10,o:1,d:'Stores power for the shields. Pair with a Generator.'},
+P:{n:'Basic Generator',k:'gen',cat:3,cost:200,hp:100,m:10,o:1,d:'Makes power for the shields. Pair with a Capacitor.'},
+X:{n:'Sawblades',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:32,reach:1.4},o:1,d:'Spinning blades that tear into whatever they touch. Melee ignores shields.'},
+F:{n:'Flail',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:32,reach:1.9,swing:1},o:1,d:'A spiked ball on a chain with extra reach.'},
+M:{n:'Magnetic Flail',k:'melee',cat:6,cost:100,hp:200,m:1,mel:{dps:22,reach:1.9,swing:1,pull:8},o:1,d:'Flail with a magnet that drags nearby enemies in.'},
+Q:{n:'Grappler',k:'melee',cat:6,cost:100,hp:200,m:5,grap:{range:16,spring:10},o:1,d:'Fires a hook when pointed straight at the enemy core (within 16) and reels it in.'},
+B:{n:'Ramming Prow',k:'melee',cat:6,cost:100,hp:300,m:2,red:.3,mel:{dps:16,reach:1.3},o:1,d:'An unreleased part found in the original files. Armoured wedge for ramming.'},
+D:{n:'Drill',k:'melee',cat:6,cost:125,hp:150,m:1.4,mel:{dps:28,reach:1.5,pierce:1},d:'Bores through anything, ignoring armour damage reduction.'},
+'+':{n:'Repair Bay',k:'util',cat:8,cost:150,hp:100,m:1.2,rep:{r:3,rate:6},d:'Slowly repairs the most damaged block within 3 cells.'}};
+
+/* Weapons are mounted on armour. phys = damage to blocks, shock = damage to shields, cd = seconds between shots,
+   arc = tracking half-angle in degrees, trk = turret turn rate in degrees/second. */
+const WEAPONS={
+b:{n:'Energy Blaster',k:'bolt',cat:2,cost:100,cd:1,phys:6,shock:12,spd:32,life:3,arc:45,trk:35,acc:.25,o:1,d:'The all-rounder. Hits shields twice as hard as hull.'},
+u:{n:'Mass Thrower',k:'mass',cat:2,cost:100,cd:.5,phys:3,shock:1,spd:64,life:2,arc:45,trk:35,acc:.25,o:1,d:'Fast, light slugs. Good against hull, poor against shields.'},
+p:{n:'Phase Cannon',k:'phase',cat:2,cost:100,cd:4,phys:5,shock:100,spd:48,life:5,arc:45,trk:35,acc:.25,o:1,d:'Slow, huge shield-breaking orb. Barely scratches hull.'},
+$:{n:'Money Shot',k:'money',cat:2,cost:100,cd:.5,phys:3,shock:1,spd:64,life:2,arc:45,trk:35,acc:.25,o:1,d:'From the Bling DLC: a Mass Thrower that fires coins.'},
+c:{n:'Coherent Laser',k:'beam',cat:2,cost:100,cd:.25,phys:3,shock:3,rng:40,arc:5,trk:35,o:1,d:'Rapid instant beam, but only tracks 5° either way.'},
+r:{n:'Railgun',k:'rail',cat:2,cost:100,cd:3,phys:30,shock:15,spd:120,life:.6,arc:5,trk:55,acc:.05,o:1,d:'Heavy slug at long range. Tracks only 5° either way.'},
+g:{n:'Gatling Gun',k:'bolt',cat:2,cost:125,cd:.15,phys:1.5,shock:1,spd:50,life:.6,arc:30,trk:60,acc:.6,d:'Hail of small rounds at short range.'},
+f:{n:'Flak Cannon',k:'flak',cat:2,cost:125,cd:1.5,phys:3,shock:2,spd:30,life:.6,arc:45,trk:35,pel:5,spread:.6,d:'Shotgun blast of five pellets. Brutal up close.'},
+l:{n:'Laser Turret',k:'beam',cat:2,cost:150,cd:1,phys:5,shock:5,rng:30,arc:180,trk:90,d:'Instant beam that can turn to face any direction.'},
+s:{n:'Singleshot Launcher',k:'missile',cat:7,cost:100,cd:2,dmg:8,thr:27.5,drag:2,steer:2.25,life:30,arc:45,trk:35,acc:.5,o:1,d:'Guided missile. Shields only take 5 from a missile.'},
+d:{n:'Rapid Disabler Launcher',k:'disabler',cat:7,cost:100,cd:.5,dmg:1,thr:180,drag:5,steer:6.75,life:15,arc:45,trk:35,acc:.5,stun:1.5,o:1,d:'Fast little missiles that knock out the part they hit for 1.5 s.'},
+n:{n:'Basic Mine Layer',k:'mine',cat:7,cost:100,cd:4,phys:12,shock:2,spd:5,drag:.33,life:60,arm:.75,arc:0,spread:55,o:1,d:'Drops drifting mines that arm after 0.75 s.'},
+N:{n:'Magnetic Mine Layer',k:'mine',cat:7,cost:125,cd:4,phys:6,shock:2,spd:5,drag:1,life:60,arm:.75,arc:0,spread:55,seek:{max:5,acc:2,rng:64},o:1,d:'Mines that creep towards the enemy.'},
+w:{n:'Swarm Rack',k:'missile',cat:7,cost:150,cd:3,dmg:4,pel:3,spread:.8,thr:30,drag:2,steer:3,life:12,arc:60,trk:35,d:'Three small guided missiles at once.'},
+T:{n:'Torpedo Tube',k:'torp',cat:7,cost:175,cd:6,phys:40,shock:20,spd:12,life:4,arc:10,trk:20,splash:2,d:'Slow unguided torpedo that damages every block near where it hits.'}};
+for(const w of Object.values(WEAPONS)){w.mount=1;w.rng=w.rng||(w.k==='missile'||w.k==='disabler'?60:w.k==='mine'?40:Math.min(90,w.spd*w.life))}
+const PARTS=Object.assign({},PIECES,WEAPONS);
 const CATS=[['Armour',1],['Engines',1],['Weapons',1],['Shielding',1],['Hangars',0],['Manipulators',0],['Melee',1],['Missiles',1],['Engineering',1]];
+const MODES={collide:{n:'Collide',r:0},close:{n:'Close range',r:8},medium:{n:'Medium range',r:18},far:{n:'Long range',r:32}};
+const modeOf=d=>MODES[d.mode]?d.mode:(d.dist|0)<5?'collide':d.dist<25?'close':d.dist<60?'medium':'far';
+const isArmour=t=>!!PIECES[t]&&PIECES[t].k==='armour';
 const rotatable=t=>t!=='C';
-const MODES={collide:{n:'Collide',r:0},close:{n:'Close range',r:6},medium:{n:'Medium range',r:14},far:{n:'Long range',r:26}};
-const modeOf=d=>MODES[d.mode]?d.mode:d.dist<5?'collide':d.dist<25?'close':d.dist<60?'medium':'far';
-function fromRows(name,motto,c1,c2,spd,dist,rows){const b=[],oy=Math.floor((G-rows.length)/2),ox=Math.floor((G-rows[0].length)/2);
- rows.forEach((row,y)=>[...row].forEach((ch,x)=>{if(ch!=='.')b.push({x:x+ox,y:y+oy,t:ch,r:0})}));const d={name,motto,c1,c2,spd,dist,blocks:b,preset:1};d.mode=modeOf(d);return d}
+
+/* Preset rows: tokens separated by spaces. Token = piece, mount ('.' for none), optional piece rotation, optional mount rotation. '--' = empty. */
+function fromRows(name,motto,c1,c2,spd,mode,rows){const R=rows.map(r=>r.trim().split(/\s+/)),b=[],oy=Math.floor((G-R.length)/2),ox=Math.floor((G-R[0].length)/2);
+ R.forEach((row,y)=>row.forEach((tk,x)=>{if(tk[0]==='-')return;const c={x:x+ox,y:y+oy,t:tk[0],r:+(tk[2]||0)};if(tk[1]&&tk[1]!=='.'){c.m=tk[1];c.mr=+(tk[3]||0)}b.push(c)}));
+ return{name,motto,c1,c2,spd,mode,dist:MODES[mode].r,blocks:b,preset:1}}
 const PRESETS=[
- fromRows('Beginner','Lets Try This','#9aa7b5','#3ddc6a',60,35,['..p.p..','.hhChh.','.eE.Ee.']),
- fromRows('Wasp','Sting and run','#e8c547','#2a2a2a',95,30,['.p.p.','.hCh.','.m.m.','.E.E.']),
- fromRows('Bulwark','Come and get it','#7a8796','#ff7a3c',35,40,['..r..','.HpH.','HHCHH','.S+S.','.eEe.']),
- fromRows('Hornet','Never stand still','#c23b5a','#ffd0dc',70,75,['.s.s.','hhChh','.w.w.','.mEm.']),
- fromRows('Lancer','Burn bright','#2f8f83','#b8fff2',60,45,['..l..','.lCl.','.hSh.','.eEe.']),
- fromRows('Buzzsaw','Hug the enemy','#d0d4dc','#e0312b',95,0,['.XDX.','.hCh.','.mEm.']),
- fromRows('Storm','Shields mean nothing','#4a3b8f','#c9a8ff',55,30,['..i..','.fCf.','.hSh.','.eEe.']),
- fromRows('Leviathan','One shot, one kill','#3a5160','#ffb347',40,65,['..t..','.hCh.','HLhLH','.eEe.'])];
-const costOf=d=>d.blocks.reduce((a,b)=>a+PARTS[b.t].cost,0);
+ fromRows('Basic Drone','The Nameless One','#8e99a6','#5fd6ff',100,'medium',['-- ab --','a. C. a.','e. -- e.']),
+ fromRows('Interceptor','Faster than you','#e8c547','#2a2a2a',90,'close',['ab as ab','a. C. a.','E. m. E.']),
+ fromRows('Bastion','Come and get it','#7a8796','#ff7a3c',50,'medium',['ap C. ab','K. S. P.','E. -- E.']),
+ fromRows('Buzzsaw','Hug the enemy','#d0d4dc','#e0312b',100,'collide',['-- X. Q. X. --','F.3 a. C. a. F.1','-- E. m. E. --']),
+ fromRows('Minelayer','Watch your step','#2f6f4f','#ffd25a',80,'medium',['ab -- ab','aN C. aN','E. m. E.']),
+ fromRows('Lancer','One shot at a time','#2f8f83','#b8fff2',60,'far',['-- ar --','ac C. ac','m. E. m.']),
+ fromRows('Gunboat','Up close and personal','#c23b5a','#ffd0dc',85,'close',['ag af ag','a. C. a.','E. -- E.']),
+ fromRows('Leviathan','Slow but certain','#3a5160','#ffb347',50,'far',['-- aT --','Hw C. Hw','E. +. E.'])];
+const costOf=d=>d.blocks.reduce((a,b)=>a+(PIECES[b.t]?PIECES[b.t].cost:0)+(b.m&&WEAPONS[b.m]?WEAPONS[b.m].cost:0),0);
 function connected(blocks,core){const m=new Map(blocks.map(b=>[b.x+','+b.y,b])),seen=new Set([core.x+','+core.y]),q=[core];
  while(q.length){const b=q.pop();for(const[dx,dy]of DIRS){const k=(b.x+dx)+','+(b.y+dy);if(m.has(k)&&!seen.has(k)){seen.add(k);q.push(m.get(k))}}}return seen}
-function validate(d){const e=[],cores=d.blocks.filter(b=>b.t==='C'),cost=costOf(d);
- if(cores.length!==1)e.push('Needs exactly one Command Core');
+function validate(d){const e=[],cores=d.blocks.filter(b=>b.t==='C'),cost=costOf(d),P=t=>PIECES[t]||{};
+ if(cores.length!==1)e.push('Needs exactly one Core');
  if(cost>BUDGET)e.push('Over budget by '+(cost-BUDGET));
- if(!d.blocks.some(b=>PARTS[b.t].lin))e.push('Needs at least one engine');
- if(!d.blocks.some(b=>PARTS[b.t].wp||PARTS[b.t].mel))e.push('Needs at least one weapon');
- let loose=[];if(cores.length===1){const c=connected(d.blocks,cores[0]);loose=d.blocks.filter(b=>!c.has(b.x+','+b.y));if(loose.length)e.push(loose.length+' block(s) not connected to the core')}
+ if(!d.blocks.some(b=>isArmour(b.t)))e.push('Needs 1+ armour');
+ if(d.blocks.filter(b=>P(b.t).k==='engine').length<2)e.push('Needs 2+ engines');
+ if(d.blocks.some(b=>b.m&&!isArmour(b.t)))e.push('A weapon is mounted on a non-armour piece');
+ if(!d.blocks.some(b=>b.m||P(b.t).mel||P(b.t).grap))e.push('Needs at least one weapon');
+ let loose=[];if(cores.length===1){const c=connected(d.blocks,cores[0]);loose=d.blocks.filter(b=>!c.has(b.x+','+b.y));if(loose.length)e.push(loose.length+' part(s) not connected to the core')}
  return{errs:e,loose}}
-function stats(d){let hp=0,m=0,dps=0,rot=0,fwd=0;for(const b of d.blocks){const p=PARTS[b.t];hp+=p.hp;m+=p.m;if(p.wp)dps+=p.wp.dmg*(p.wp.n||1)/p.wp.cd;if(p.mel)dps+=p.mel.dps;if(p.lin){rot+=p.rot;if(!b.r)fwd+=p.lin}}
- return{hp,m,dps,rot,cost:costOf(d),speed:m?fwd/m/DRAG:0}}
+function stats(d){let hp=0,m=0,dps=0,shock=0,sh=0,rot=0,fwd=0;
+ for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;hp+=p.hp;m+=p.m;if(p.k==='engine'){rot+=p.rot;if(!b.r)fwd+=p.lin}if(p.mel)dps+=p.mel.dps;if(p.sh)sh+=p.sh.max;
+  const w=b.m&&WEAPONS[b.m];if(w){const n=w.pel||1;dps+=(w.phys!=null?w.phys:w.dmg)*n/w.cd;shock+=(w.shock!=null?w.shock:5)*n/w.cd}}
+ return{hp,m,dps,shock,sh,rot,cost:costOf(d),speed:m?fwd/m/DRAG:0}}
+
 function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const wrap=a=>{a=(a+Math.PI)%(2*Math.PI);if(a<0)a+=2*Math.PI;return a-Math.PI};
+const bear=(x,y)=>Math.atan2(x,-y);
 const toW=(s,x,y)=>{const c=Math.cos(s.a),n=Math.sin(s.a);return[s.x+c*x-n*y,s.y+n*x+c*y]};
 const toL=(s,x,y)=>{const dx=x-s.x,dy=y-s.y,c=Math.cos(s.a),n=Math.sin(s.a);return[c*dx+n*dy,-n*dx+c*dy]};
 const dirW=(s,r)=>{const[dx,dy]=DIRS[r],c=Math.cos(s.a),n=Math.sin(s.a);return[c*dx-n*dy,n*dx+c*dy]};
 const hpSum=s=>{let h=0;for(const b of s.blocks.values())h+=Math.max(0,b.hp);return h};
-function props(s){let m=0,I=0,rot=0,R=0;for(const b of s.blocks.values()){const p=PARTS[b.t];m+=p.m;I+=p.m*(b.x*b.x+b.y*b.y);rot+=p.rot||0;R=Math.max(R,Math.hypot(b.x,b.y))}
- s.m=m||1;s.I=I+m*.5+1;s.rot=rot;s.R=R+.75}
+function props(s){let m=0,I=0,rot=0,R=0,gens=0,caps=0;for(const b of s.blocks.values()){const p=PIECES[b.t];m+=p.m;I+=p.m*(b.x*b.x+b.y*b.y);if(p.k==='engine')rot+=p.rot;if(p.k==='gen')gens++;if(p.k==='cap')caps++;R=Math.max(R,Math.hypot(b.x,b.y))}
+ s.m=m||1;s.I=I+m*.3+1;s.rot=rot;s.R=R+.75;s.gens=gens;s.caps=caps}
 function mkShip(d,side){const core=d.blocks.find(b=>b.t==='C'),blocks=new Map();
- for(const b of d.blocks){const p=PARTS[b.t],nb={x:b.x-core.x,y:b.y-core.y,t:b.t,r:b.r||0,hp:p.hp,max:p.hp,cd:.5+side*.05,ch:p.sh?p.sh.max:0,fire:0};blocks.set(nb.x+','+nb.y,nb)}
- const s={d,side,blocks,x:side?32:-32,y:0,a:side?-Math.PI/2:Math.PI/2,vx:0,vy:0,w:0,alive:true,c1:d.c1,c2:d.c2,thr:.3+.7*d.spd/100,pref:MODES[modeOf(d)].r,press:modeOf(d)==='collide',strafe:side?1:-1,stT:2,aDes:0,mx:0,my:0};
- props(s);s.hp0=hpSum(s);return s}
-function mkBattle(dA,dB,seed){return{s:[mkShip(dA,0),mkShip(dB,1)],P:[],fx:[],deb:[],t:0,R:rng(seed),seed,over:false,win:-1,why:''}}
+ for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;const nb={x:b.x-core.x,y:b.y-core.y,t:b.t,r:b.r||0,m:b.m&&WEAPONS[b.m]?b.m:null,mr:b.mr||0,hp:p.hp,max:p.hp,cd:.6+side*.07,aim:0,stun:0,ch:p.sh?p.sh.max:0,down:0,fire:0};blocks.set(nb.x+','+nb.y,nb)}
+ const mode=modeOf(d),s={d,side,blocks,x:side?32:-32,y:0,a:side?-Math.PI/2:Math.PI/2,vx:0,vy:0,w:0,alive:true,c1:d.c1,c2:d.c2,thr:.3+.7*(d.spd==null?60:d.spd)/100,
+  pref:MODES[mode].r,press:mode==='collide',strafe:side?1:-1,stT:2,aDes:0,mx:0,my:0,grab:null};
+ props(s);s.hp0=hpSum(s);s.core0=PIECES.C.hp;return s}
+function mkBattle(dA,dB,seed){return{s:[mkShip(dA,0),mkShip(dB,1)],P:[],fx:[],deb:[],t:0,R:rng(seed),seed,over:false,win:-1,why:'',L:0,otStart:15,rad:ARENA,lastDmg:0,lastFire:0}}
+
 function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;let ax=0,ay=0;
- for(const b of s.blocks.values()){const w=PARTS[b.t].wp,ml=PARTS[b.t].mel;if(!w&&!ml)continue;const k=ml?ml.dps/4:w.dmg*(w.n||1)/w.cd/(w.arc+10);ax+=DIRS[b.r][0]*k;ay+=DIRS[b.r][1]*k}
- s.aDes=Math.atan2(dx,-dy)-((ax||ay)?Math.atan2(ax,-ay):0);
+ for(const b of s.blocks.values()){const p=PIECES[b.t],w=b.m&&WEAPONS[b.m];let k=0,r=0;
+  if(w&&w.arc>0){k=(w.phys!=null?w.phys:w.dmg)*(w.pel||1)/w.cd/(w.arc+10);r=b.mr}else if(p.mel){k=p.mel.dps/4;r=b.r}else if(p.grap){k=4;r=b.r}else continue;
+  ax+=DIRS[r][0]*k;ay+=DIRS[r][1]*k}
+ s.aDes=bear(dx,dy)-((ax||ay)?bear(ax,ay):0);
  s.stT-=DT;if(s.stT<=0){s.strafe=B.R()<.5?-1:1;s.stT=3+B.R()*4}
  const px=-uy*s.strafe,py=ux*s.strafe;let mx,my;
- if(s.press){mx=ux+px*.15;my=uy+py*.15}else if(d>s.pref+3){mx=ux+px*.3;my=uy+py*.3}else if(d<s.pref-3){mx=-ux+px*.5;my=-uy+py*.5}else if(s.press){mx=ux+px*.25;my=uy+py*.25}else{mx=px+ux*(d-s.pref)*.2;my=py+uy*(d-s.pref)*.2}
+ if(s.press){mx=ux+px*.15;my=uy+py*.15}
+ else if(d>s.pref+3){mx=ux+px*.3;my=uy+py*.3}else if(d<s.pref-3){mx=-ux+px*.5;my=-uy+py*.5}else{mx=px+ux*(d-s.pref)*.2;my=py+uy*(d-s.pref)*.2}
  const l=Math.hypot(mx,my)||1;s.mx=mx/l;s.my=my/l}
-function move(s){let fx=0,fy=0;for(const b of s.blocks.values()){const p=PARTS[b.t];if(!p.lin)continue;b.fire=0;const[wx,wy]=dirW(s,b.r);
+function move(B,s){let fx=0,fy=0;for(const b of s.blocks.values()){const p=PIECES[b.t];if(p.k!=='engine')continue;b.fire=0;if(!p.lin||b.stun>B.t)continue;const[wx,wy]=dirW(s,b.r);
   if(wx*s.mx+wy*s.my>.3){const f=p.lin*s.thr;fx+=wx*f;fy+=wy*f;b.fire=1}}
- const r=Math.hypot(s.x,s.y);if(r>ARENA){fx-=s.x/r*(r-ARENA)*s.m*3;fy-=s.y/r*(r-ARENA)*s.m*3}
+ const rad=Math.max(0,B.rad),r=Math.hypot(s.x,s.y);if(r>rad&&r>.01){const k=(r-rad)*s.m*3;fx-=s.x/r*k;fy-=s.y/r*k}
  s.vx+=fx/s.m*DT;s.vy+=fy/s.m*DT;s.vx*=1-DRAG*DT;s.vy*=1-DRAG*DT;s.x+=s.vx*DT;s.y+=s.vy*DT;
- const err=wrap(s.aDes-s.a),al=(s.rot*4+8)/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(3,Math.sqrt(2*al*Math.abs(err)));
+ const err=wrap(s.aDes-s.a),al=(s.rot*6+1)/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(3,Math.sqrt(2*al*Math.abs(err)));
  s.w+=Math.max(-al*DT,Math.min(al*DT,wd-s.w));s.a=wrap(s.a+s.w*DT)}
 function collide(B){const[a,b]=B.s;if(!a.alive||!b.alive||Math.hypot(b.x-a.x,b.y-a.y)>a.R+b.R)return;
  const bw=[...b.blocks.values()].map(k=>toW(b,k.x,k.y));let px=0,py=0,n=0,deep=0;
@@ -86,43 +121,82 @@ function collide(B){const[a,b]=B.s;if(!a.alive||!b.alive||Math.hypot(b.x-a.x,b.y
  if(!n)return;const l=Math.hypot(px,py)||1,nx=px/l,ny=py/l,o=Math.min(.4,deep)/2;a.x-=nx*o;a.y-=ny*o;b.x+=nx*o;b.y+=ny*o;
  const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;if(rv<0){const j=-1.3*rv/(1/a.m+1/b.m);a.vx-=j*nx/a.m;a.vy-=j*ny/a.m;b.vx+=j*nx/b.m;b.vy+=j*ny/b.m}}
 function blockAt(e,x,y){if(!e.alive||Math.hypot(x-e.x,y-e.y)>e.R)return null;const[lx,ly]=toL(e,x,y);return e.blocks.get(Math.round(lx)+','+Math.round(ly))||null}
-function hitAt(B,e,x,y,dmg,ion){const b=blockAt(e,x,y);if(!b)return false;const[lx,ly]=toL(e,x,y),sm=ion?3:1;
- for(const g of e.blocks.values()){const sh=PARTS[g.t].sh;if(!sh||g.ch<=0)continue;
-  if(Math.hypot(lx-g.x,ly-g.y)<=sh.r){g.ch-=dmg*sm;B.fx.push({k:'shield',s:e.side,x:g.x,y:g.y,r:sh.r,t:.2});if(g.ch>=0)return true;dmg=-g.ch/sm;g.ch=0;break}}
- damage(B,e,b,dmg*(ion?.5:1),x,y);return true}
-function damage(B,e,b,dmg,x,y,pierce,quiet){if(!e.blocks.has(b.x+','+b.y))return;b.hp-=dmg*(pierce?1:1-(PARTS[b.t].red||0));if(!quiet)B.fx.push({k:'hit',x,y,t:.15});if(b.hp>0)return;
+function shieldAt(B,e,x,y){if(!e.alive||Math.hypot(x-e.x,y-e.y)>e.R+5.5)return null;const[lx,ly]=toL(e,x,y);
+ for(const g of e.blocks.values()){const sh=PIECES[g.t].sh;if(sh&&!g.down&&g.ch>0&&g.stun<=B.t&&(lx-g.x)**2+(ly-g.y)**2<=sh.r*sh.r)return g}return null}
+function absorb(B,e,g,amt){g.ch-=amt;B.lastDmg=B.t;B.fx.push({k:'shield',s:e.side,x:g.x,y:g.y,t:.2});if(g.ch<=0){g.ch=0;g.down=1}}
+function damage(B,e,b,dmg,x,y,pierce,quiet){if(!e.blocks.has(b.x+','+b.y))return;b.hp-=dmg*(pierce?1:1-(PIECES[b.t].red||0));B.lastDmg=B.t;if(!quiet)B.fx.push({k:'hit',x,y,t:.15});if(b.hp>0)return;
  const[wx,wy]=toW(e,b.x,b.y);B.fx.push({k:'boom',x:wx,y:wy,t:b.t==='C'?1.2:.5,big:b.t==='C'});e.blocks.delete(b.x+','+b.y);
- if(b.t==='C'){e.alive=false;for(const r of e.blocks.values())debris(B,e,r);e.blocks.clear();return}
+ if(e.grab&&e.grab.b===b)e.grab=null;
+ if(b.t==='C'){e.alive=false;e.grab=null;for(const r of e.blocks.values())debris(B,e,r);e.blocks.clear();return}
  const seen=new Set(['0,0']),q=[[0,0]];while(q.length){const[cx,cy]=q.pop();for(const[dx,dy]of DIRS){const k=(cx+dx)+','+(cy+dy);if(e.blocks.has(k)&&!seen.has(k)){seen.add(k);q.push([cx+dx,cy+dy])}}}
- for(const[k,r]of[...e.blocks])if(!seen.has(k)){e.blocks.delete(k);debris(B,e,r)}props(e)}
+ for(const[k,r]of[...e.blocks])if(!seen.has(k)){e.blocks.delete(k);if(e.grab&&e.grab.b===r)e.grab=null;debris(B,e,r)}props(e)}
 function debris(B,e,b){const[wx,wy]=toW(e,b.x,b.y),dx=wx-e.x,dy=wy-e.y,l=Math.hypot(dx,dy)||1;
- B.deb.push({b,x:wx,y:wy,a:e.a,vx:e.vx+dx/l*2.5,vy:e.vy+dy/l*2.5,w:(b.x-b.y)%3*.7||.8,t:5,c1:e.c1,c2:e.c2})}
-function weapons(B,s,e){if(!e.alive)return;for(const b of s.blocks.values()){const w=PARTS[b.t].wp;if(!w)continue;b.cd-=DT;if(b.cd>0)continue;
- const[ox,oy]=toW(s,b.x,b.y),dx=e.x-ox,dy=e.y-oy,d=Math.hypot(dx,dy);if(d>w.rng)continue;const[fx,fy]=dirW(s,b.r);
- if(Math.acos(Math.max(-1,Math.min(1,(fx*dx+fy*dy)/d)))*57.2958>w.arc)continue;
- b.cd=w.cd*(.9+B.R()*.2);const ux=dx/d,uy=dy/d;
- if(w.k==='beam'){let hx=ox+ux*w.rng,hy=oy+uy*w.rng;for(let t=.5;t<w.rng;t+=.25){const x=ox+ux*t,y=oy+uy*t;if(hitAt(B,e,x,y,w.dmg)){hx=x;hy=y;break}}B.fx.push({k:'beam',x:ox,y:oy,x2:hx,y2:hy,t:w.big?.35:.15,o:s.side,big:w.big})}
- else for(let i=0;i<(w.n||1);i++){const sp=(B.R()-.5)*(w.k==='rail'?.02:.08)+(w.n>1?(i/(w.n-1)-.5)*(w.spread||.8):0),c=Math.cos(sp),n=Math.sin(sp);let vx=ux*c-uy*n,vy=ux*n+uy*c;
-  if(w.k==='missile'){vx=fx*.6+vx*.4;vy=fy*.6+vy*.4;const l=Math.hypot(vx,vy);vx/=l;vy/=l}
-  B.P.push({x:ox,y:oy,vx:vx*w.spd+s.vx,vy:vy*w.spd+s.vy,spd:w.spd,dmg:w.dmg,o:s.side,k:w.k,ion:w.ion,splash:w.splash,life:w.rng/w.spd*1.6})}
- B.fx.push({k:'flash',x:ox,y:oy,t:.08})}}
-function projectiles(B){for(const p of B.P){const e=B.s[1-p.o];
- if(p.k==='missile'&&e.alive){const dx=e.x-p.x,dy=e.y-p.y,d=Math.hypot(dx,dy)||1;p.vx+=(dx/d*p.spd*1.3-p.vx)*2.2*DT;p.vy+=(dy/d*p.spd*1.3-p.vy)*2.2*DT}
- const n=Math.ceil(Math.hypot(p.vx,p.vy)*DT/.4)||1;for(let i=0;i<n;i++){p.x+=p.vx*DT/n;p.y+=p.vy*DT/n;if(hitAt(B,e,p.x,p.y,p.dmg,p.ion)){p.dead=1;if(p.splash)splash(B,e,p.x,p.y,p.dmg*.5,p.splash);break}}
+ B.deb.push({b,x:wx,y:wy,a:e.a,vx:e.vx+dx/l*2.5,vy:e.vy+dy/l*2.5,w:((b.x-b.y)%3)*.7||.8,t:5,c1:e.c1,c2:e.c2})}
+function coreHit(B,amt){for(const s of B.s){const c=s.alive&&s.blocks.get('0,0');if(c){const[x,y]=toW(s,0,0);damage(B,s,c,amt,x,y,1)}}}
+
+function weapons(B,s,e){if(!e.alive)return;const fs=1+B.L,bonus=B.L*Math.PI/180;
+ for(const b of s.blocks.values()){if(!b.m)continue;const w=WEAPONS[b.m];b.cd-=DT*fs;if(b.stun>B.t)continue;
+  const[ox,oy]=toW(s,b.x,b.y),[fx,fy]=dirW(s,b.mr),dx=e.x-ox,dy=e.y-oy,d=Math.hypot(dx,dy),base=bear(fx,fy),rel=wrap(bear(dx,dy)-base),arc=w.arc*Math.PI/180+bonus;
+  if(w.arc>0){const want=Math.max(-arc,Math.min(arc,rel)),st=w.trk*Math.PI/180*DT;b.aim+=Math.max(-st,Math.min(st,want-b.aim))}
+  if(b.cd>0||d>w.rng)continue;
+  if(w.arc>0&&(Math.abs(rel)>arc||Math.abs(rel-b.aim)>.07))continue;
+  b.cd=w.cd*(.95+B.R()*.1);B.lastFire=B.t;b.flash=B.t;
+  const n=w.pel||1;
+  for(let i=0;i<n;i++){let ang=base+b.aim;
+   if(w.k==='mine')ang+=(B.R()-.5)*2*w.spread*Math.PI/180;else ang+=(B.R()-.5)*(w.acc||0)*.25+(n>1?(i/(n-1)-.5)*(w.spread||.8):0);
+   const ux=Math.sin(ang),uy=-Math.cos(ang);
+   if(w.k==='beam'){beam(B,s,e,ox,oy,ux,uy,w);continue}
+   const p={k:w.k,o:s.side,x:ox,y:oy,age:0,life:w.life,phys:w.phys,shock:w.shock,dmg:w.dmg};
+   if(w.k==='missile'||w.k==='disabler'){p.vx=ux*4+s.vx;p.vy=uy*4+s.vy;p.thr=w.thr;p.drag=w.drag;p.steer=w.steer;p.stun=w.stun;p.shock=5}
+   else if(w.k==='mine'){p.vx=ux*w.spd+s.vx*.3;p.vy=uy*w.spd+s.vy*.3;p.drag=w.drag;p.arm=w.arm;p.seek=w.seek}
+   else{p.vx=ux*w.spd+s.vx;p.vy=uy*w.spd+s.vy;p.splash=w.splash}
+   B.P.push(p)}
+  if(w.k!=='beam')B.fx.push({k:'flash',x:ox,y:oy,t:.08})}}
+function beam(B,s,e,ox,oy,ux,uy,w){let hx=ox+ux*w.rng,hy=oy+uy*w.rng;
+ for(let t=.5;t<w.rng;t+=.25){const x=ox+ux*t,y=oy+uy*t,g=shieldAt(B,e,x,y);if(g){absorb(B,e,g,w.shock);hx=x;hy=y;break}const b=blockAt(e,x,y);if(b){damage(B,e,b,w.phys,x,y);hx=x;hy=y;break}}
+ B.fx.push({k:'beam',x:ox,y:oy,x2:hx,y2:hy,t:.12,o:s.side})}
+function projectiles(B){for(const p of B.P){const e=B.s[1-p.o];p.age+=DT;
+ if(p.thr){let h=bear(p.vx,p.vy);if(p.steer&&e.alive)h+=Math.max(-p.steer*DT,Math.min(p.steer*DT,wrap(bear(e.x-p.x,e.y-p.y)-h)));
+  const sp=Math.hypot(p.vx,p.vy);p.vx=Math.sin(h)*sp;p.vy=-Math.cos(h)*sp;p.vx+=Math.sin(h)*p.thr*DT;p.vy+=-Math.cos(h)*p.thr*DT;p.vx*=1-p.drag*DT;p.vy*=1-p.drag*DT}
+ else if(p.k==='mine'){p.vx*=1-p.drag*DT;p.vy*=1-p.drag*DT;
+  if(p.seek&&e.alive){const dx=e.x-p.x,dy=e.y-p.y,d=Math.hypot(dx,dy);if(d<p.seek.rng&&d>.01){p.vx+=dx/d*p.seek.acc*DT;p.vy+=dy/d*p.seek.acc*DT;const sp=Math.hypot(p.vx,p.vy);if(sp>p.seek.max){p.vx*=p.seek.max/sp;p.vy*=p.seek.max/sp}}}}
+ const armed=!p.arm||p.age>=p.arm,n=Math.ceil(Math.hypot(p.vx,p.vy)*DT/.4)||1;
+ for(let i=0;i<n&&!p.dead;i++){p.x+=p.vx*DT/n;p.y+=p.vy*DT/n;if(!armed)continue;
+  const g=shieldAt(B,e,p.x,p.y);if(g){absorb(B,e,g,p.shock);p.dead=1;break}
+  const b=blockAt(e,p.x,p.y);if(b){p.dead=1;
+   if(p.k==='missile'||p.k==='disabler'){damage(B,e,b,p.dmg,p.x,p.y);if(p.stun)b.stun=B.t+p.stun}else damage(B,e,b,p.phys,p.x,p.y);
+   if(p.splash)splash(B,e,p.x,p.y,p.phys*.5,p.splash);if(p.k==='mine')B.fx.push({k:'boom',x:p.x,y:p.y,t:.5,big:0,r:1.2})}}
  p.life-=DT;if(p.life<=0)p.dead=1}B.P=B.P.filter(p=>!p.dead)}
 function splash(B,e,x,y,dmg,r){if(!e.alive)return;const[lx,ly]=toL(e,x,y);B.fx.push({k:'boom',x,y,t:.7,big:0,r});
  for(const b of[...e.blocks.values()]){const d=Math.hypot(b.x-lx,b.y-ly);if(d<=r&&d>.3)damage(B,e,b,dmg*(1-d/r/2),x,y,0,1);if(!e.alive)return}}
-function melee(B,s,e){for(const b of s.blocks.values()){const ml=PARTS[b.t].mel;if(!ml)continue;b.fire=0;if(!e.alive)continue;const[dx,dy]=DIRS[b.r],[tx,ty]=toW(s,b.x+dx*ml.reach,b.y+dy*ml.reach),t=blockAt(e,tx,ty);
- if(t){b.fire=1;damage(B,e,t,ml.dps*DT,tx,ty,ml.pierce,(Math.round(B.t*60)%5)!==0)}}}
-function support(s){for(const b of s.blocks.values()){const p=PARTS[b.t];if(p.sh)b.ch=Math.min(p.sh.max,b.ch+p.sh.regen*DT);
- if(p.rep){b.fire=0;let worst=null,wf=1;for(const o of s.blocks.values()){if(o===b)continue;const f=o.hp/o.max;if(f<wf&&Math.hypot(o.x-b.x,o.y-b.y)<=p.rep.r){wf=f;worst=o}}
-  if(worst){worst.hp=Math.min(worst.max,worst.hp+p.rep.rate*DT);b.fire=1}}}}
+function melee(B,s,e){for(const b of s.blocks.values()){const p=PIECES[b.t],ml=p.mel;if(!ml)continue;b.fire=0;if(!e.alive||b.stun>B.t)continue;
+ const[dx,dy]=DIRS[b.r],[tx,ty]=toW(s,b.x+dx*ml.reach,b.y+dy*ml.reach);
+ if(ml.pull){const ex=e.x-tx,ey=e.y-ty,d=Math.hypot(ex,ey);if(d<7&&d>.5){const f=ml.pull*DT;e.vx-=ex/d*f*s.m/(s.m+e.m);e.vy-=ey/d*f*s.m/(s.m+e.m);s.vx+=ex/d*f*e.m/(s.m+e.m);s.vy+=ey/d*f*e.m/(s.m+e.m)}}
+ const[bx,by]=toW(s,b.x,b.y),[fx,fy]=dirW(s,b.r);let t=null,best=ml.reach+.5;
+ if(Math.hypot(e.x-bx,e.y-by)<e.R+best)for(const o of e.blocks.values()){const[ox,oy]=toW(e,o.x,o.y),qx=ox-bx,qy=oy-by,d=Math.hypot(qx,qy);if(d<best&&(qx*fx+qy*fy)>=d*.35){best=d;t=o}}
+ if(t){b.fire=1;const[ox,oy]=toW(e,t.x,t.y);damage(B,e,t,ml.dps*(1+B.L*.3)*DT,(ox+bx)/2,(oy+by)/2,ml.pierce,(Math.round(B.t*60)%5)!==0)}}}
+function grapple(B,s,e){if(!e.alive){s.grab=null;return}
+ if(s.grab){const b=s.grab.b,[gx,gy]=toW(s,b.x,b.y),dx=e.x-gx,dy=e.y-gy,d=Math.hypot(dx,dy);if(d>.5){const f=PIECES.Q.grap.spring*Math.min(d,20)*DT/2;e.vx-=dx/d*f/e.m*4;e.vy-=dy/d*f/e.m*4;s.vx+=dx/d*f/s.m*4;s.vy+=dy/d*f/s.m*4}return}
+ for(const b of s.blocks.values()){if(b.t!=='Q'||b.stun>B.t)continue;const[gx,gy]=toW(s,b.x,b.y),[fx,fy]=dirW(s,b.r),dx=e.x-gx,dy=e.y-gy,d=Math.hypot(dx,dy);
+  if(d<PIECES.Q.grap.range&&d>.01&&(fx*dx+fy*dy)/d>.985){s.grab={b};B.fx.push({k:'flash',x:gx,y:gy,t:.2});return}}}
+function support(B,s){const rate=1+8*Math.min(s.gens,s.caps);
+ for(const b of s.blocks.values()){const p=PIECES[b.t];if(b.stun>B.t)continue;
+  if(p.sh){b.ch=Math.min(p.sh.max,b.ch+rate*DT);if(b.down&&b.ch>=p.sh.max*.5)b.down=0}
+  if(p.rep){b.fire=0;let worst=null,wf=1;for(const o of s.blocks.values()){if(o===b)continue;const f=o.hp/o.max;if(f<wf&&Math.hypot(o.x-b.x,o.y-b.y)<=p.rep.r){wf=f;worst=o}}
+   if(worst){worst.hp=Math.min(worst.max,worst.hp+p.rep.rate*DT);b.fire=1}}}}
 function step(B){if(B.over)return;B.t+=DT;B.fx=B.fx.filter(f=>(f.t-=DT)>0);
  for(const d of B.deb){d.x+=d.vx*DT;d.y+=d.vy*DT;d.a+=d.w*DT;d.t-=DT}B.deb=B.deb.filter(d=>d.t>0);
- const[a,b]=B.s;if(a.alive&&b.alive){think(B,a,b);think(B,b,a)}for(const s of B.s)if(s.alive)move(s);collide(B);
- weapons(B,a,b);weapons(B,b,a);melee(B,a,b);melee(B,b,a);projectiles(B);for(const s of B.s)if(s.alive)support(s);
+ // overtime: every 15 s fire rate rises, tracking widens by 1 degree and the arena shrinks by 15
+ const L=B.t<B.otStart?0:1+Math.floor((B.t-B.otStart)/15);
+ if(L>B.L){B.L=L;B.rad-=15;if(B.rad<-25){B.rad=50;coreHit(B,15)}B.fx.push({k:'ot',t:2})}
+ const[a,b]=B.s;if(a.alive&&b.alive){think(B,a,b);think(B,b,a)}for(const s of B.s)if(s.alive)move(B,s);
+ grapple(B,a,b);grapple(B,b,a);collide(B);
+ weapons(B,a,b);weapons(B,b,a);melee(B,a,b);melee(B,b,a);projectiles(B);for(const s of B.s)if(s.alive)support(B,s);
+ // stalemate: no damage for 15 s or no shots for 5 s hurts both cores and starts overtime
+ if(a.alive&&b.alive&&B.t>5&&(B.t-B.lastDmg>15||B.t-B.lastFire>5)){coreHit(B,15);B.lastDmg=B.lastFire=B.t;if(B.L===0)B.otStart=Math.min(B.otStart,B.t);B.fx.push({k:'stale',t:1.5})}
  if(!a.alive||!b.alive){B.over=true;B.win=a.alive?0:b.alive?1:-1;B.why='Core destroyed'}
- else if(B.t>=TLIM){const fa=hpSum(a)/a.hp0,fb=hpSum(b)/b.hp0;B.over=true;B.win=fa>=fb?0:1;B.why='Time up: decided on hull remaining ('+Math.round(fa*100)+'% vs '+Math.round(fb*100)+'%)'}}
+ else if(B.t>=TLIM){const ca=(a.blocks.get('0,0')||{hp:0}).hp,cb=(b.blocks.get('0,0')||{hp:0}).hp,fa=hpSum(a)/a.hp0,fb=hpSum(b)/b.hp0;
+  B.over=true;B.win=ca!==cb?(ca>cb?0:1):fa!==fb?(fa>fb?0:1):B.seed&1;B.why='Time up: decided on '+(ca!==cb?'core health':fa!==fb?'ship integrity':'the round seed')}}
 function run(dA,dB,seed){const B=mkBattle(dA,dB,seed);while(!B.over)step(B);return B}
-return{MODES,modeOf,G,BUDGET,DT,TLIM,ARENA,DIRS,PARTS,CATS,PRESETS,rotatable,validate,stats,costOf,mkBattle,step,run,hpSum,toW}})();
+return{G,BUDGET,DT,TLIM,ARENA,DIRS,PIECES,WEAPONS,PARTS,CATS,MODES,modeOf,isArmour,PRESETS,rotatable,validate,stats,costOf,mkBattle,step,run,hpSum,toW}})();
 if(typeof module!=='undefined'&&module.exports)module.exports=TF;

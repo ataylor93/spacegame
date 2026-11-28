@@ -56,15 +56,23 @@ Run it locally with `node server.js`, then open http://localhost:8080.
 
 ## Gameplay summary
 
-- 1,500 cash per ship, on a 15×15 grid. Every block must connect to the Command Core, and a ship needs at least one engine and one weapon.
-- **Q / E / R** rotate the part you're placing. Click a placed part to turn it. Rotation matters: engines push the way they face, and weapons fire within an arc around where they point.
-- **Attack modes:** Collide (ram and stay in contact), Close (~6 cells), Medium (~14), Far (~26). **AI speed** sets the throttle.
-- **Parts:**
-  - Armour: plating, heavy armour, reactive armour
-  - Engines: basic, MK1, manoeuvre thrusters
-  - Weapons: pulse cannon, gatling, flak, laser turret, ion cannon, heavy laser, railgun
-  - Shields: generator
-  - Missiles: missile pod, swarm rack, torpedo
-  - Melee: ram prow, saw blade, drill
-  - Engineering: repair bay
-- Melee ignores shields. The drill also ignores armour damage reduction. Ion cannons do triple damage to shields and half to hull.
+The rules follow the original game's own data where it exists. The real part figures were read from the Steam build's files (see "Credits" below): health, cost, mass, engine strength, projectile damage, fire rate, speed and tracking, shield size, the £1,350 budget, and the overtime and stalemate rules. Parts marked *Remake extra* in the shipyard are our own additions.
+
+- £1,350 per ship on an 11×11 grid. Every part must connect to the Core. A ship needs at least one armour piece, at least 2 engines and at least one weapon.
+- **Weapons mount on armour**, as in the original. Turrets swivel within their tracking arc at their own turn speed.
+- **Q / E / R** rotate the part you're placing. Clicking a placed part turns it, and clicking a mounted weapon with the same weapon selected turns the turret.
+- **Damage types:** *hull damage* hits blocks and *shield damage* hits shield bubbles. The Energy Blaster hits shields twice as hard as hull. The Phase Cannon breaks shields but barely scratches hull. Missiles only take 5 off a shield.
+- **Shields** recharge slowly on their own, and much faster with a Generator and Capacitor. A shield that is knocked down stays off until it has recharged to half.
+- **Overtime:** from 15 seconds in, and every 15 seconds after, fire rate goes up, turret arcs widen by 1° and the arena shrinks by 15. If nobody deals damage for 15 seconds, or nobody fires for 5, both cores take 15 damage.
+- **Attack modes:** Collide, Close (~8 cells), Medium (~18) and Far (~32). **AI speed** sets the throttle.
+- **Original parts:**
+  - Core, Basic Armour, Basic Engine, Thrust Engine MK1, Maneuvre Engine MK1
+  - Basic Shield, Basic Capacitor, Basic Generator
+  - Energy Blaster, Mass Thrower, Phase Cannon, Money Shot, Coherent Laser, Railgun
+  - Singleshot Launcher, Rapid Disabler Launcher, Basic and Magnetic Mine Layers
+  - Sawblades, Flail, Magnetic Flail, Grappler, plus the unreleased Ramming Prow
+- **Remake extras:** Heavy and Reactive Armour, Gatling Gun, Flak Cannon, Laser Turret, Swarm Rack, Torpedo Tube, Drill, Repair Bay.
+
+## Credits
+
+*Tactics Forever* is by Projector Games. This is an unofficial fan remake with its own code and artwork. The original part figures come from the data catalogue extracted in [kynigos260-hub/tacticsnow](https://github.com/kynigos260-hub/tacticsnow), which reads them from Steam build 18665242. Only the numbers were used, not any code.
