@@ -4,7 +4,8 @@
    health, cost, mass, engine strengths, projectile damage/fire rate/speed/life, tracking arcs, shield size,
    the 1,350 budget, overtime and stalemate rules. Everything else is our own design. */
 const TF=(()=>{
-const G=11,BUDGET=1350,DT=1/60,DRAG=.95,TLIM=180,ARENA=64;
+const G=11,BUDGET=1350,DT=1/60,DRAG=.7,TLIM=180,ARENA=64;
+const THRUST=2.2,TURN=1.5,DMG=1.5; // speed tuning on top of the original engine strengths
 const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
 
 /* Pieces occupy a grid cell. k = kind. */
@@ -81,7 +82,7 @@ function validate(d){const e=[],cores=d.blocks.filter(b=>b.t==='C'),cost=costOf(
 function stats(d){let hp=0,m=0,dps=0,shock=0,sh=0,rot=0,fwd=0;
  for(const b of d.blocks){const p=PIECES[b.t];if(!p)continue;hp+=p.hp;m+=p.m;if(p.k==='engine'){rot+=p.rot+p.lin*.15;if(!b.r)fwd+=p.lin}if(p.mel)dps+=p.mel.dps;if(p.sh)sh+=p.sh.max;
   const w=b.m&&WEAPONS[b.m];if(w){const n=w.pel||1;dps+=(w.phys!=null?w.phys:w.dmg)*n/w.cd;shock+=(w.shock!=null?w.shock:5)*n/w.cd}}
- return{hp,m,dps,shock,sh,rot,cost:costOf(d),speed:m?fwd/m/DRAG:0}}
+ return{hp,m,dps,shock,sh,rot,cost:costOf(d),speed:m?fwd*THRUST/m/DRAG:0}}
 
 function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const wrap=a=>{a=(a+Math.PI)%(2*Math.PI);if(a<0)a+=2*Math.PI;return a-Math.PI};
@@ -131,12 +132,12 @@ function think(B,s,e){const dx=e.x-s.x,dy=e.y-s.y,d=Math.hypot(dx,dy)||1,ux=dx/d
  const slack=d>maxR+4||!kw?Math.PI:Math.min(Math.PI,Math.max(.15,(arcSum/kw)*Math.PI/180*.6));
  const sl=Math.min(Math.PI,slack+s.dodge*.7);s.aDes=aimH+Math.max(-sl,Math.min(sl,wrap(moveH-aimH)))}
 function move(B,s){let fx=0,fy=0;for(const b of s.blocks.values()){const p=PIECES[b.t];if(p.k!=='engine')continue;b.fire=0;if(!p.lin||b.stun>B.t)continue;const[wx,wy]=dirW(s,b.r);
-  if(wx*s.mx+wy*s.my>.3){const f=p.lin*Math.min(1,s.thr+s.dodge*.5+(s.burst>0?.35:0));fx+=wx*f;fy+=wy*f;b.fire=1}}
+  if(wx*s.mx+wy*s.my>.3){const f=p.lin*THRUST*Math.min(1,s.thr+s.dodge*.5+(s.burst>0?.35:0));fx+=wx*f;fy+=wy*f;b.fire=1}}
  // manoeuvre thrusters also nudge the ship sideways, much harder when dodging
- {const f=s.rcs*(.35+s.dodge*1.2);fx+=s.mx*f;fy+=s.my*f}
+ {const f=s.rcs*THRUST*(.35+s.dodge*1.2);fx+=s.mx*f;fy+=s.my*f}
  const rad=Math.max(0,B.rad),r=Math.hypot(s.x,s.y);if(r>rad&&r>.01){const k=(r-rad)*s.m*3;fx-=s.x/r*k;fy-=s.y/r*k}
  s.vx+=fx/s.m*DT;s.vy+=fy/s.m*DT;s.vx*=1-DRAG*DT;s.vy*=1-DRAG*DT;s.x+=s.vx*DT;s.y+=s.vy*DT;
- const err=wrap(s.aDes-s.a),al=(s.rot*6+4)/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(3,Math.sqrt(2*al*Math.abs(err)));
+ const err=wrap(s.aDes-s.a),al=(s.rot*6+4)*TURN/s.I*(.6+.4*s.thr),wd=Math.sign(err)*Math.min(4,Math.sqrt(2*al*Math.abs(err)));
  s.w+=Math.max(-al*DT,Math.min(al*DT,wd-s.w));s.a=wrap(s.a+s.w*DT)}
 function collide(B){const[a,b]=B.s;if(!a.alive||!b.alive||Math.hypot(b.x-a.x,b.y-a.y)>a.R+b.R)return;
  const bw=[...b.blocks.values()].map(k=>toW(b,k.x,k.y));let px=0,py=0,n=0,deep=0;
@@ -146,8 +147,8 @@ function collide(B){const[a,b]=B.s;if(!a.alive||!b.alive||Math.hypot(b.x-a.x,b.y
 function blockAt(e,x,y){if(!e.alive||Math.hypot(x-e.x,y-e.y)>e.R)return null;const[lx,ly]=toL(e,x,y);return e.blocks.get(Math.round(lx)+','+Math.round(ly))||null}
 function shieldAt(B,e,x,y){if(!e.alive||Math.hypot(x-e.x,y-e.y)>e.R+5.5)return null;const[lx,ly]=toL(e,x,y);
  for(const g of e.blocks.values()){const sh=PIECES[g.t].sh;if(sh&&!g.down&&g.ch>0&&g.stun<=B.t&&(lx-g.x)**2+(ly-g.y)**2<=sh.r*sh.r)return g}return null}
-function absorb(B,e,g,amt){g.ch-=amt;B.lastDmg=B.t;B.fx.push({k:'shield',s:e.side,x:g.x,y:g.y,t:.2});if(g.ch<=0){g.ch=0;g.down=1}}
-function damage(B,e,b,dmg,x,y,pierce,quiet){if(!e.blocks.has(b.x+','+b.y))return;b.hp-=dmg*(pierce?1:1-(PIECES[b.t].red||0));B.lastDmg=B.t;if(!quiet)B.fx.push({k:'hit',x,y,t:.15});if(b.hp>0)return;
+function absorb(B,e,g,amt){g.ch-=amt*DMG;B.lastDmg=B.t;B.fx.push({k:'shield',s:e.side,x:g.x,y:g.y,t:.2});if(g.ch<=0){g.ch=0;g.down=1}}
+function damage(B,e,b,dmg,x,y,pierce,quiet){if(!e.blocks.has(b.x+','+b.y))return;b.hp-=dmg*DMG*(pierce?1:1-(PIECES[b.t].red||0));B.lastDmg=B.t;if(!quiet)B.fx.push({k:'hit',x,y,t:.15});if(b.hp>0)return;
  const[wx,wy]=toW(e,b.x,b.y);B.fx.push({k:'boom',x:wx,y:wy,t:b.t==='C'?1.2:.5,big:b.t==='C'});e.blocks.delete(b.x+','+b.y);
  if(e.grab&&e.grab.b===b)e.grab=null;
  if(b.t==='C'){e.alive=false;e.grab=null;for(const r of e.blocks.values())debris(B,e,r);e.blocks.clear();return}
@@ -159,7 +160,9 @@ function coreHit(B,amt){for(const s of B.s){const c=s.alive&&s.blocks.get('0,0')
 
 function weapons(B,s,e){if(!e.alive)return;const fs=1+B.L,bonus=B.L*Math.PI/180;
  for(const b of s.blocks.values()){if(!b.m)continue;const w=WEAPONS[b.m];b.cd-=DT*fs;if(b.stun>B.t)continue;
-  const[ox,oy]=toW(s,b.x,b.y),[fx,fy]=dirW(s,b.mr),dx=e.x-ox,dy=e.y-oy,d=Math.hypot(dx,dy),base=bear(fx,fy),rel=wrap(bear(dx,dy)-base),arc=w.arc*Math.PI/180+bonus;
+  const[ox,oy]=toW(s,b.x,b.y),[fx,fy]=dirW(s,b.mr);let dx=e.x-ox,dy=e.y-oy;
+  if(w.spd&&w.k!=='mine'){const rvx=e.vx-s.vx,rvy=e.vy-s.vy;let tt=Math.hypot(dx,dy)/w.spd;for(let it=0;it<2;it++){const qx=dx+rvx*tt*.6,qy=dy+rvy*tt*.6;tt=Math.hypot(qx,qy)/w.spd}dx+=rvx*tt*.6;dy+=rvy*tt*.6}
+  const d=Math.hypot(dx,dy),base=bear(fx,fy),rel=wrap(bear(dx,dy)-base),arc=w.arc*Math.PI/180+bonus;
   if(w.arc>0){const want=Math.max(-arc,Math.min(arc,rel)),st=w.trk*Math.PI/180*DT;b.aim+=Math.max(-st,Math.min(st,want-b.aim))}
   if(b.cd>0||d>w.rng)continue;
   if(w.arc>0&&(Math.abs(rel)>arc||Math.abs(rel-b.aim)>.07))continue;
